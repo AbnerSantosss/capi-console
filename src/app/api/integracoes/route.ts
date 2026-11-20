@@ -14,11 +14,19 @@ import {
   type RegraRoteamento,
   type DestinoRelay,
 } from '@/lib/config-store';
-import { normalizarDominio, erroDoDominio, type DominioTag } from '@/lib/tag-dominios';
+import {
+  normalizarDominio,
+  erroDoDominio,
+  normalizarPalavra,
+  erroDaPalavra,
+  MAX_PALAVRAS,
+  type DominioTag,
+} from '@/lib/tag-dominios';
 import { empresaDaRequisicao, empresaParaEscrita } from '@/lib/empresa-ativa';
 import { idDeEmpresaValido, listarEmpresas } from '@/lib/empresas';
 import { exigirSessao } from '@/lib/sessao';
 import { erroDeRota, respostaErro } from '@/lib/erro-api';
+import { moedaDoCifraoValida, moedaPadraoValida, MOEDAS_DO_CIFRAO } from '@/lib/moeda';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +55,13 @@ const regraSchema = z
     marcas: z.array(z.string().trim().min(1)),
     modo: z.enum(['auto', 'fila', 'ignorar']),
     ativo: z.boolean(),
+    // Evento a mais no primeiro depósito (FTD). Nome de evento da Meta, curto.
+    eventoNoPrimeiroDeposito: z
+      .string()
+      .trim()
+      .max(40, 'nome do evento do primeiro depósito longo demais')
+      .regex(/^[A-Za-z0-9_]*$/, 'o evento do primeiro depósito só aceita letras, números e _')
+      .optional(),
   })
   .passthrough()
   .refine((r) => r.modo === 'ignorar' || r.eventoMeta.length > 0, {
@@ -109,6 +124,7 @@ const dominioSchema = z
     criadoEm: z.string().trim().min(1, 'data de cadastro obrigatória'),
     ultimoHit: z.string().trim().optional(),
     hits: z.number().int().min(0, 'contador de hits inválido'),
+    porPalavra: z.string().trim().max(63).optional(),
   })
   .transform((d) => ({
     ...d,
@@ -119,6 +135,22 @@ const dominioSchema = z
   .superRefine((d, ctx) => {
     const erro = erroDoDominio(d.host);
     if (erro) ctx.addIssue({ code: 'custom', message: erro, path: ['host'] });
+  });
+
+/**
+ * Palavras que autorizam site sozinhas. Mesma régua da tela (normalizar +
+ * erroDaPalavra): palavra curta ou com símbolo abriria o coletor para site
+ * demais.
+ */
+const palavrasSchema = z
+  .array(z.string())
+  .max(MAX_PALAVRAS, `máximo de ${MAX_PALAVRAS} palavras`)
+  .transform((ps) => [...new Set(ps.map(normalizarPalavra))])
+  .superRefine((ps, ctx) => {
+    ps.forEach((p, i) => {
+      const erro = erroDaPalavra(p);
+      if (erro) ctx.addIssue({ code: 'custom', message: `"${p}": ${erro}`, path: [i] });
+    });
   });
 
 /** Teto de 50: config/integracoes.json e reescrito inteiro, sem banco e sem lock. */
@@ -239,6 +271,17 @@ async function nomeDaEmpresa(id: string): Promise<string> {
  * para configurar o n8n, e este servidor roda em localhost, para ele mesmo.
  * O segredo nunca entra em log nem no payload de relay.
  */
+/**
+ * A configuracao sem o bloco `google`, que tem segredos (api_secret do GA4,
+ * tokens do Ads). Ele e lido e gravado so por `/api/integracoes/google`, que
+ * devolve a versao mascarada.
+ */
+function semGoogle(c: Integracoes): Omit<Integracoes, 'google'> {
+  const copia: Integracoes = { ...c };
+  delete copia.google;
+  return copia;
+}
+
 export async function GET(request: NextRequest) {
   try {
     exigirSessao(request);
@@ -246,7 +289,7 @@ export async function GET(request: NextRequest) {
     // arquivo de integracoes esta rota fala. Nunca o contrario — ver o bloco
     // vermelho de `empresa-ativa.ts`.
     const empresaId = await empresaDaRequisicao(request);
-    return NextResponse.json({ integracoes: await lerIntegracoes(empresaId) });
+    return NextResponse.json({ integracoes: semGoogle(await lerIntegracoes(empresaId)) });
   } catch (e) {
     // Antes: qualquer falha virava 401. Configuracao ilegivel precisa chegar na
     // tela como 503 com o caminho do arquivo — 401 manda o operador refazer o
@@ -359,7 +402,18 @@ export async function PUT(request: NextRequest) {
       }
 
       let tag = atual.tag;
-      if (body.tag !== undefined) {
+      // Só as palavras: a tela de Domínio grava este campo sem mandar a lista.
+      const palavrasNoCorpo = (body.tag as { palavrasAutorizadas?: unknown } | undefined)
+        ?.palavrasAutorizadas;
+      if (body.tag !== undefined && palavrasNoCorpo !== undefined) {
+        const p = palavrasSchema.safeParse(palavrasNoCorpo);
+        if (!p.success) {
+          const erros = p.error.issues.map((i) => `palavra ${i.path.join('.') || '?'}: ${i.message}`);
+          throw respostaErro('Não foi possível salvar as palavras — nada foi alterado.', 400, erros);
+        }
+        tag = { ...tag, palavrasAutorizadas: p.data };
+      }
+      if (body.tag !== undefined && (body.tag?.dominios !== undefined || palavrasNoCorpo === undefined)) {
         const lista = body.tag?.dominios;
         if (!Array.isArray(lista)) {
           throw respostaErro('Não foi possível salvar os domínios — nada foi alterado.', 400, [
@@ -378,11 +432,16 @@ export async function PUT(request: NextRequest) {
         const anteriores = new Map(atual.tag.dominios.map((x) => [x.id, x]));
         const dominios: DominioTag[] = d.data.map((x) => {
           const antes = anteriores.get(x.id);
-          return { ...x, hits: antes?.hits ?? 0, ultimoHit: antes?.ultimoHit };
+          return {
+            ...x,
+            hits: antes?.hits ?? 0,
+            ultimoHit: antes?.ultimoHit,
+            porPalavra: x.porPalavra ?? antes?.porPalavra,
+          };
         });
 
         // a chave so muda pela rota POST, igual ao segredo de entrada
-        tag = { ...atual.tag, chave: atual.tag.chave, dominios };
+        tag = { ...tag, chave: atual.tag.chave, dominios };
       }
 
       // Ausente significa "nao mexi nisto", como em `saida`. Só um `testes`
@@ -403,6 +462,41 @@ export async function PUT(request: NextRequest) {
           nomes: unicos(t.data.nomes ?? []),
           comprasParaSuspeitar: t.data.comprasParaSuspeitar,
         };
+      }
+
+      // Moeda do `$` (Duelo, 19/11/2026). Ausente = "nao mexi"; `''` ou `null`
+      // apaga; qualquer outra coisa tem de ser uma das moedas da lista, senao
+      // 400 — um codigo errado aqui mandaria toda venda na moeda errada.
+      let moedaDoCifrao = atual.moedaDoCifrao;
+      if (body.moedaDoCifrao !== undefined) {
+        if (body.moedaDoCifrao === null || body.moedaDoCifrao === '') {
+          moedaDoCifrao = undefined;
+        } else {
+          const valida = moedaDoCifraoValida(body.moedaDoCifrao);
+          if (!valida) {
+            throw respostaErro('Moeda do símbolo $ inválida — nada foi alterado.', 400, [
+              `use um destes códigos: ${MOEDAS_DO_CIFRAO.join(', ')}`,
+            ]);
+          }
+          moedaDoCifrao = valida;
+        }
+      }
+
+      // Moeda padrao (quando a plataforma nao manda moeda). Mesma regra: ausente
+      // = "nao mexi", `''`/`null` = voltar a BRL, e codigo que nao existe = 400.
+      let moedaPadrao = atual.moedaPadrao;
+      if (body.moedaPadrao !== undefined) {
+        if (body.moedaPadrao === null || body.moedaPadrao === '') {
+          moedaPadrao = undefined;
+        } else {
+          const valida = moedaPadraoValida(body.moedaPadrao);
+          if (!valida) {
+            throw respostaErro('Moeda padrão inválida — nada foi alterado.', 400, [
+              'use um código ISO 4217 de três letras (ex.: BRL, USD, ARS, EUR)',
+            ]);
+          }
+          moedaPadrao = valida;
+        }
       }
 
       return {
@@ -431,10 +525,14 @@ export async function PUT(request: NextRequest) {
         saida,
         tag,
         testes,
+        moedaDoCifrao,
+        moedaPadrao,
+        // so a rota /api/integracoes/google mexe nos segredos do Google
+        google: atual.google,
       } satisfies Integracoes;
     }, empresaId);
 
-    return NextResponse.json({ integracoes: salva });
+    return NextResponse.json({ integracoes: semGoogle(salva) });
   } catch (e) {
     return erroDeRota(e, 'Não foi possível salvar as configurações da empresa — nada foi alterado.', 400);
   }

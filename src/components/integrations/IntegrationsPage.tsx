@@ -25,6 +25,8 @@ import { useBrandStore } from '@/stores/useBrandStore';
 import type { IntegrationTab } from './IntegrationFlow';
 import { ChaveDoAutomatico } from './ChaveDoAutomatico';
 import { ListaDeTestes } from './ListaDeTestes';
+import { MoedaDoCifrao } from './MoedaDoCifrao';
+import { MoedaPadrao } from './MoedaPadrao';
 import type { ListaDeTeste } from '@/lib/deteccao-de-teste';
 
 /**
@@ -691,6 +693,28 @@ export function IntegrationsPage({
           sujas={regrasSujas}
           salvando={salvando}
         />
+        {/* Fica junto das Regras porque responde a mesma pergunta: "esta venda
+            sai sozinha?". Sem a moeda do `$`, a resposta é não. */}
+        <Section
+          className="mt-6"
+          title="Moeda"
+          description='Para plataformas que não mandam o código da moeda: mandam só "$" ou não mandam nada.'
+        >
+          <div className="flex flex-col gap-6">
+            <MoedaDoCifrao
+              key={cfg.moedaDoCifrao ?? 'nenhuma'}
+              valor={cfg.moedaDoCifrao}
+              onSalvar={(moedaDoCifrao) => void salvar({ ...cfg, moedaDoCifrao })}
+              salvando={salvando}
+            />
+            <MoedaPadrao
+              key={cfg.moedaPadrao ?? 'brl'}
+              valor={cfg.moedaPadrao}
+              onSalvar={(moedaPadrao) => void salvar({ ...cfg, moedaPadrao })}
+              salvando={salvando}
+            />
+          </div>
+        </Section>
         </TabsContent>
 
       {/* ---------------------------------------------------------- */}

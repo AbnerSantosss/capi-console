@@ -3,6 +3,7 @@ import { Target } from '@/components/ui/icones';
 import { ConsolePageHeader } from '@/components/layout/ConsolePageHeader';
 import consoleStyles from '@/components/layout/console.module.css';
 import { PixelsPanel } from '@/components/pixels/PixelsPanel';
+import { SaidaGoogle } from '@/components/pixels/SaidaGoogle';
 
 import { empresaDosParams } from '../empresa-do-slug';
 
@@ -33,6 +34,8 @@ export default async function PixelsDaEmpresa({
         icon={Target}
       />
       <PixelsPanel key={empresaId} />
+      {/* GA4 e Google Ads pela API (19/11/2026): mesma tela, outro destino. */}
+      <SaidaGoogle key={`google-${empresaId}`} empresaId={empresaId} />
     </main>
   );
 }

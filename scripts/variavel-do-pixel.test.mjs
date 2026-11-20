@@ -164,7 +164,8 @@ ok(
 
 console.log('\n  c. O núcleo da tag não mudou');
 const fonte = ler('src/lib/tag-script.ts');
-ok(fonte.includes('const VERSAO_NUCLEO = 2;'), 'VERSAO_NUCLEO continua 2');
+// 19/11/2026: o nucleo foi para 3 (captura do cookie _ga para o GA4 pelo servidor).
+ok(fonte.includes('const VERSAO_NUCLEO = 3;'), 'VERSAO_NUCLEO e 3');
 ok(fonte.includes('limpo(dados.eventId)'), 'o núcleo ainda aceita o id de fora (tags já instaladas)');
 ok(fonte.includes('eventId: eventIdDe'), 'window.cvtag.eventId continua exposto');
 

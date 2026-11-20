@@ -38,7 +38,7 @@ import { NOME_PRODUTO } from './produto';
  * numero — senao uma pagina com a tag antiga em cache continuaria mandando no
  * formato velho e o operador nunca saberia.
  */
-const VERSAO_NUCLEO = 2;
+const VERSAO_NUCLEO = 3;
 
 /**
  * Eventos de formulario: so eles ganham, na tag do GTM e nas instrucoes do
@@ -716,6 +716,9 @@ ${disparo}
           x: estado.ids,
           t: Date.now()
         };
+        var doGa = cookiesGa();
+        if (doGa.ga) corpo.c.ga = doGa.ga;
+        if (doGa.gs) corpo.c.gs = doGa.gs;
         var formulario = dadosDoFormulario(dados);
         if (formulario) corpo.d = formulario;
         despachar(JSON.stringify(corpo));
@@ -760,6 +763,29 @@ ${disparo}
       } catch (e) {
         // Sem listener de rolagem: o temporizador já foi armado.
       }
+    }
+
+    // GA4: client id do _ga e sessão do _ga_<id>, lidos NA HORA do envio (o
+    // gtag pode criar os cookies depois desta tag). É o que faz o evento que o
+    // servidor manda ao GA4 cair na mesma sessão desta visita, com a origem dela.
+    // _ga = GA1.1.<client id>; _ga_<id> = GS1.1.<sessão>... ou GS2.1.s<sessão>$...
+    // Sem contrabarra aqui (ver ARMADILHA no topo): classes de caractere.
+    function cookiesGa() {
+      var r = {};
+      try {
+        var m = /^GA[0-9][.][0-9]+[.]([0-9]+[.][0-9]+)$/.exec(lerCookie('_ga') || '');
+        if (m) r.ga = m[1];
+        var ps = (document.cookie || '').split(';');
+        for (var i = 0; i < ps.length; i++) {
+          var ig = ps[i].indexOf('=');
+          if (ig < 0 || ps[i].slice(0, ig).trim().indexOf('_ga_') !== 0) continue;
+          var sm = /^GS[0-9][.][0-9]+[.]s?([0-9]+)/.exec(ps[i].slice(ig + 1).trim());
+          if (sm) { r.gs = sm[1]; break; }
+        }
+      } catch (e) {
+        // sem cookie do GA4 o evento sai do mesmo jeito
+      }
+      return r;
     }
 
     var pacote = pegarIds(params());

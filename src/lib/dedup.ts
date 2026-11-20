@@ -1,3 +1,4 @@
+import { estadoDoProcesso } from './estado-do-processo';
 import 'server-only';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -72,7 +73,9 @@ import { dataLocalIso } from './inbox-resumo';
  * continua recusado com a mesma mensagem de "ja aceito".
  */
 const ARQ = path.join(process.cwd(), 'logs', 'disparos.jsonl');
-let indice: Set<string> | null = null;
+// Um objeto só por processo (ver `estado-do-processo.ts`): o envio manual pela
+// tela e o automático do webhook têm de olhar o mesmo índice de "já enviado".
+const D = estadoDoProcesso('dedup', () => ({ indice: null as Set<string> | null }));
 
 type Tipo = 'evt' | 'ord' | 'idt';
 
@@ -160,7 +163,7 @@ function chavesDe(
 }
 
 async function carregar(): Promise<Set<string>> {
-  if (indice) return indice;
+  if (D.indice) return D.indice;
   const s = new Set<string>();
   try {
     const txt = await fs.readFile(ARQ, 'utf8');
@@ -194,7 +197,7 @@ async function carregar(): Promise<Set<string>> {
   } catch {
     /* sem log ainda */
   }
-  indice = s;
+  D.indice = s;
   return s;
 }
 
@@ -238,5 +241,5 @@ export async function marcarEnviado(
 
 /** So para teste: descarta o cache em memoria e relei o jsonl. */
 export function _limparCache() {
-  indice = null;
+  D.indice = null;
 }

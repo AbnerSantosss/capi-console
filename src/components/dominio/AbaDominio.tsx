@@ -36,6 +36,7 @@ import type { DominioTag } from '@/lib/tag-dominios';
 import { useEmpresaStore } from '@/stores/useEmpresaStore';
 import { CartaoDeDominio } from './CartaoDeDominio';
 import { CenaDoDominio, estadoDaCena } from './CenaDoDominio';
+import { PalavrasAutorizadas } from './PalavrasAutorizadas';
 import {
   avisoDaConferencia,
   enderecoProprioDe,
@@ -54,6 +55,8 @@ export interface AbaDominioProps {
   slug: string;
   /** Lista de sites como estava no disco quando a página foi montada. */
   dominios: DominioTag[];
+  /** Palavras que autorizam site sozinhas (ver PalavrasAutorizadas). */
+  palavras?: string[];
   /** URL pública (túnel), vinda do servidor. */
   publicBaseUrl?: string;
 }
@@ -179,7 +182,13 @@ export function useConferenciaDosEnderecos(
   };
 }
 
-export function AbaDominio({ empresaId, slug, dominios: iniciais, publicBaseUrl }: AbaDominioProps) {
+export function AbaDominio({
+  empresaId,
+  slug,
+  dominios: iniciais,
+  palavras = [],
+  publicBaseUrl,
+}: AbaDominioProps) {
   const [dominios, setDominios] = useState<DominioTag[]>(iniciais);
   const [modal, setModal] = useState<Modal>(null);
   const [salvando, setSalvando] = useState(false);
@@ -369,6 +378,8 @@ export function AbaDominio({ empresaId, slug, dominios: iniciais, publicBaseUrl 
           ))}
         </ListaEmLinhas>
       )}
+
+      <PalavrasAutorizadas empresaId={empresaId} palavras={palavras} />
 
       {ehLocal && (
         <div title={`O registro e a mensagem apontam para ${base}. Defina PUBLIC_BASE_URL antes de mandar ao cliente.`}>

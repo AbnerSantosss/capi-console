@@ -1,3 +1,4 @@
+import { estadoDoProcesso } from './estado-do-processo';
 import 'server-only';
 
 import fs from 'node:fs/promises';
@@ -32,16 +33,19 @@ const ARQ = path.join(process.cwd(), 'logs', 'recebimentos.json');
 /** De quanto em quanto tempo as mudancas vao para o disco. */
 const INTERVALO_DE_GRAVACAO_MS = 60_000;
 
-const porEmpresa = new Map<string, RecebimentosDaEmpresa>();
-let carga: Promise<void> | null = null;
-let sujo = false;
-let agendado = false;
+// Um objeto só por processo (ver `estado-do-processo.ts`).
+const R = estadoDoProcesso('recebimentos', () => ({
+  porEmpresa: new Map<string, RecebimentosDaEmpresa>(),
+  carga: null as Promise<void> | null,
+  sujo: false,
+  agendado: false,
+}));
 
 async function lerDoDisco(): Promise<void> {
   for (const arquivo of [ARQ, caminhoBak(ARQ)]) {
     try {
       const lido = interpretarRecebimentos(await fs.readFile(arquivo, 'utf8'));
-      for (const [empresaId, daEmpresa] of Object.entries(lido)) porEmpresa.set(empresaId, daEmpresa);
+      for (const [empresaId, daEmpresa] of Object.entries(lido)) R.porEmpresa.set(empresaId, daEmpresa);
       return;
     } catch {
       /* arquivo ausente, cortado ou ilegivel: tenta o proximo; sem nenhum, comeca vazio */
@@ -51,8 +55,8 @@ async function lerDoDisco(): Promise<void> {
 
 /** Uma leitura so por processo. `lerDoDisco` nunca rejeita. */
 function carregar(): Promise<void> {
-  if (!carga) carga = lerDoDisco();
-  return carga;
+  if (!R.carga) R.carga = lerDoDisco();
+  return R.carga;
 }
 
 function maisNovo(a: string | undefined, b: string): string {
@@ -71,11 +75,11 @@ function soltarTemporizador(t: unknown): void {
 }
 
 function agendarGravacao(): void {
-  sujo = true;
-  if (agendado) return;
-  agendado = true;
+  R.sujo = true;
+  if (R.agendado) return;
+  R.agendado = true;
   const t: unknown = setTimeout(() => {
-    agendado = false;
+    R.agendado = false;
     gravarRecebimentosAgora().catch(() => undefined);
   }, INTERVALO_DE_GRAVACAO_MS);
   soltarTemporizador(t);
@@ -83,7 +87,7 @@ function agendarGravacao(): void {
 
 function conteudoDoArquivo(): string {
   const empresas: Record<string, RecebimentosDaEmpresa> = {};
-  porEmpresa.forEach((daEmpresa, empresaId) => {
+  R.porEmpresa.forEach((daEmpresa, empresaId) => {
     empresas[empresaId] = daEmpresa;
   });
   return JSON.stringify({ versao: 1, empresas }, null, 2) + '\n';
@@ -95,12 +99,12 @@ function conteudoDoArquivo(): string {
  * junto na proxima.
  */
 export async function gravarRecebimentosAgora(): Promise<void> {
-  if (!sujo) return;
-  sujo = false;
+  if (!R.sujo) return;
+  R.sujo = false;
   try {
     await naFila(ARQ, () => gravarAtomico(ARQ, conteudoDoArquivo()));
   } catch {
-    sujo = true;
+    R.sujo = true;
   }
 }
 
@@ -113,13 +117,13 @@ export async function registrarRecebimento(empresaId: string, origem: string, qu
     if (!empresaId || !Number.isFinite(Date.parse(quandoIso))) return;
     await carregar();
     const chave = origemDoRecebimento(origem);
-    const daEmpresa = porEmpresa.get(empresaId) ?? {};
+    const daEmpresa = R.porEmpresa.get(empresaId) ?? {};
     const anterior = daEmpresa[chave];
     daEmpresa[chave] = {
       ultimaEm: maisNovo(anterior?.ultimaEm, quandoIso),
       total: (anterior?.total ?? 0) + 1,
     };
-    porEmpresa.set(empresaId, daEmpresa);
+    R.porEmpresa.set(empresaId, daEmpresa);
     agendarGravacao();
   } catch {
     /* o registro de recebimento nunca derruba a entrega: o item ja esta na Fila */
@@ -154,7 +158,7 @@ export async function semearRecebimentos(
 
     let mudou = false;
     contados.forEach((contado, empresaId) => {
-      const daEmpresa = porEmpresa.get(empresaId) ?? {};
+      const daEmpresa = R.porEmpresa.get(empresaId) ?? {};
       for (const origem of ORIGENS_DE_RECEBIMENTO) {
         const novo = contado[origem];
         if (!novo) continue;
@@ -166,7 +170,7 @@ export async function semearRecebimentos(
           mudou = true;
         }
       }
-      porEmpresa.set(empresaId, daEmpresa);
+      R.porEmpresa.set(empresaId, daEmpresa);
     });
     if (mudou) agendarGravacao();
   } catch {
@@ -178,7 +182,7 @@ export async function semearRecebimentos(
 export async function lerRecebimentos(empresaId: string): Promise<RecebimentosDaEmpresa> {
   await carregar();
   const copia: RecebimentosDaEmpresa = {};
-  const daEmpresa = porEmpresa.get(empresaId);
+  const daEmpresa = R.porEmpresa.get(empresaId);
   if (!daEmpresa) return copia;
   for (const origem of ORIGENS_DE_RECEBIMENTO) {
     const registro = daEmpresa[origem];

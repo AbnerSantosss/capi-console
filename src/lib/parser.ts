@@ -7,7 +7,7 @@
 // que nao existe em EVENTOS_META.
 import type { NomeEventoMetaPadrao } from './meta-events';
 import { jaEhSha256 } from './hash-detect';
-import { normalizarMoeda } from './moeda';
+import { normalizarMoeda, type OpcoesDeMoeda } from './moeda';
 import { lerGenerico, nomeDoEventoGenerico, type LeituraGenerica } from './leitura-generica';
 
 /**
@@ -362,7 +362,12 @@ function ehIpNaoRoteavel(ip: string): boolean {
   return false;
 }
 
-export function parseWebhook(bruto: string): ParseResult {
+/**
+ * `opcoes.moedaDoCifrao` vem da configuracao da EMPRESA que recebeu o evento
+ * (`Integracoes.moedaDoCifrao`). Quem chama sem a opcao — a tela, os testes —
+ * ve o `$` como sempre viu: nao reconhecido.
+ */
+export function parseWebhook(bruto: string, opcoes?: OpcoesDeMoeda): ParseResult {
   const j = JSON.parse(bruto);
   const raiz = encontrarRaiz(j);
   const fields: Record<string, string | boolean> = {};
@@ -616,7 +621,7 @@ export function parseWebhook(bruto: string): ParseResult {
   // Moeda sempre em ISO 4217 (UX-01). `R$` vira BRL; o que o console nao
   // reconhece fica COMO VEIO, marcado — o item vai para a fila, sem automatico,
   // e a tela mostra o texto original. Presumir BRL mandaria valor na moeda errada.
-  const moeda = normalizarMoeda(raiz.currency ?? raiz.moeda ?? generico.currency);
+  const moeda = normalizarMoeda(raiz.currency ?? raiz.moeda ?? generico.currency, opcoes);
   let moedaNaoReconhecida = false;
   if (moeda.codigo) {
     fields.currency = moeda.codigo;
@@ -736,6 +741,16 @@ export function parseWebhook(bruto: string): ParseResult {
   if (ttclid) { fields.ttclid = ttclid; preenchidos.push('ttclid'); }
   const msclkid = (cookies.msclkid || extrairParam(urlBruta, 'msclkid') || '') as string;
   if (msclkid) { fields.msclkid = msclkid; preenchidos.push('msclkid'); }
+  // Google (19/11/2026): clique do iOS (gbraid/wbraid) e o client id e a sessao
+  // do GA4 que a tag capturou. Servem ao GA4 e ao Google Ads; nunca vao a Meta.
+  for (const k of ['gbraid', 'wbraid'] as const) {
+    const v = String(cookies[k] || extrairParam(urlBruta, k) || '').trim();
+    if (v) { fields[k] = v; preenchidos.push(k); }
+  }
+  const gaCliente = String(cookies.gaClientId || '').trim();
+  if (/^[0-9]{5,12}[.][0-9]{9,11}$/.test(gaCliente)) { fields.gaClientId = gaCliente; preenchidos.push('client id do GA4'); }
+  const gaSessao = String(cookies.gaSessionId || '').trim();
+  if (/^[0-9]{6,12}$/.test(gaSessao)) { fields.gaSessionId = gaSessao; preenchidos.push('sessão do GA4'); }
   const referrer = (attr.referrer || attr.referer || '') as string;
   if (referrer) { fields.referrer = referrer; preenchidos.push('referrer'); }
   if (attr.userAgent) { fields.userAgent = attr.userAgent; preenchidos.push('user agent'); }

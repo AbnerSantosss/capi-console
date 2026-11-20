@@ -8,7 +8,12 @@ import {
   acharRegra,
 } from '@/lib/config-store';
 import { acharEmpresaPorChaveTag, listarEmpresas } from '@/lib/empresas';
-import { origemPermitida, type DominioTag } from '@/lib/tag-dominios';
+import {
+  origemPermitida,
+  palavraQueAutoriza,
+  normalizarDominio,
+  type DominioTag,
+} from '@/lib/tag-dominios';
 import { eventoTagPermitido } from '@/lib/tag-eventos';
 import { registrarEntrada, mascararEmail, hashDoEmail } from '@/lib/inbox';
 import { calcularEmq } from '@/lib/emq';
@@ -158,7 +163,7 @@ export async function resolverOrigemTag(request: NextRequest): Promise<string | 
     for (const e of await listarEmpresas()) {
       try {
         const cfg = await lerIntegracoes(e.id);
-        const permitida = origemPermitida(origin, cfg.tag.dominios, baseAtual());
+        const permitida = origemPermitida(origin, cfg.tag.dominios, baseAtual(), cfg.tag.palavrasAutorizadas);
         if (permitida) return permitida;
       } catch {
         // Arquivo de UMA empresa ilegivel nao derruba a coleta das outras: o
@@ -426,6 +431,52 @@ async function contabilizarHit(idDominio: string, empresaId: string): Promise<vo
 /** Aborta o save sem gravar nada: o dominio sumiu entre o hit e a gravacao. */
 class DominioSumiu extends Error {}
 
+/** Teto da lista, igual ao do cadastro pela tela (dominiosSchema). */
+const MAX_DOMINIOS = 50;
+
+/**
+ * Site que passou pela palavra da empresa e ainda não está na lista: entra
+ * nela, marcado com `porPalavra`, para o operador VER o que foi autorizado
+ * sozinho (e remover, se não for do cliente). Daí em diante conta hit como
+ * qualquer outro.
+ *
+ * Lê e grava dentro da fila de `atualizarIntegracoes` (ver B2-c em
+ * `contabilizarHit`). Lista cheia ou falha de disco: não registra, e a
+ * coleta segue — a palavra continua autorizando no próximo hit.
+ */
+async function registrarDominioPorPalavra(
+  origem: string,
+  palavra: string,
+  empresaId: string
+): Promise<void> {
+  let host = '';
+  try {
+    host = normalizarDominio(new URL(origem).hostname);
+  } catch {
+    return;
+  }
+  if (!host) return;
+  try {
+    await atualizarIntegracoes((cfg) => {
+      const lista = cfg.tag.dominios;
+      const ja = lista.some((d) => {
+        const alvo = String(d?.host ?? '').trim().toLowerCase();
+        return Boolean(alvo) && (host === alvo || host.endsWith('.' + alvo));
+      });
+      if (ja || lista.length >= MAX_DOMINIOS) return;
+      lista.push({
+        id: crypto.randomUUID(),
+        host,
+        criadoEm: new Date().toISOString(),
+        hits: 0,
+        porPalavra: palavra,
+      });
+    }, empresaId);
+  } catch {
+    // Config indisponível: tenta de novo no próximo hit.
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Leitura do corpo                                                    */
 /* ------------------------------------------------------------------ */
@@ -493,7 +544,7 @@ function payloadNoVocabularioDoParser(
   sePreenchido(lead, 'name', [campos.firstName, campos.lastName].filter(Boolean).join(' '));
 
   const cookiesGuardados: Record<string, string> = {};
-  for (const k of ['fbc', 'fbp', 'fbclid', 'gclid', 'ttclid', 'msclkid']) {
+  for (const k of ['fbc', 'fbp', 'fbclid', 'gclid', 'gbraid', 'wbraid', 'ttclid', 'msclkid', 'gaClientId', 'gaSessionId']) {
     sePreenchido(cookiesGuardados, k, campos[k] ?? '');
   }
 
@@ -595,7 +646,12 @@ export async function processarTag(
   // nao da para saber a empresa. Agora, com a chave em maos, o dominio tem de
   // estar na lista DESTA empresa. E isto que impede o site do cliente A de
   // coletar com a chave do cliente B.
-  if (!origemPermitida(request.headers.get('origin'), cfg.tag.dominios, baseAtual())) {
+  if (!origemPermitida(
+      request.headers.get('origin'),
+      cfg.tag.dominios,
+      baseAtual(),
+      cfg.tag.palavrasAutorizadas
+    )) {
     // T-M19: aqui a empresa ja e conhecida. Funcao comum, sem espera e sem
     // `after`: o `after` lanca fora de requisicao e este ponto e exercitado
     // direto pelo teste da tag.
@@ -637,9 +693,16 @@ export async function processarTag(
   sePreenchido(campos, 'fbp', texto(cookies, 'fbp') || texto(corpo, 'fbp'));
   sePreenchido(campos, 'sourceUrl', texto(corpo, 'u', 'sourceUrl', 'url'));
   sePreenchido(campos, 'referrer', texto(corpo, 'r', 'referrer'));
-  for (const id of ['fbclid', 'gclid', 'ttclid', 'msclkid']) {
+  for (const id of ['fbclid', 'gclid', 'gbraid', 'wbraid', 'ttclid', 'msclkid']) {
     sePreenchido(campos, id, texto(ids, id) || texto(corpo, id));
   }
+  // GA4 (19/11/2026): client id e sessao do navegador, para o evento que o
+  // servidor manda ao GA4 cair na sessao desta visita. So no formato do proprio
+  // GA4: valor fora dele nao entra (viraria um usuario fantasma no relatorio).
+  const gaCliente = texto(cookies, 'ga');
+  if (/^\d{5,12}\.\d{9,11}$/.test(gaCliente)) campos.gaClientId = gaCliente;
+  const gaSessao = texto(cookies, 'gs');
+  if (/^\d{6,12}$/.test(gaSessao)) campos.gaSessionId = gaSessao;
   sePreenchido(campos, 'eventId', texto(corpo, 'i', 'eventId'));
   // IP e user-agent SEMPRE do cabecalho, nunca do corpo: vindos do corpo sao
   // escolha do visitante, e um par ip/ua forjado suja o geo do pixel.
@@ -696,6 +759,17 @@ export async function processarTag(
   if (dominio) {
     const idDominio = dominio.id;
     after(() => contabilizarHit(idDominio, empresaId).catch(() => {}));
+  } else {
+    let hostDaOrigem = '';
+    try {
+      hostDaOrigem = new URL(origem).hostname;
+    } catch {
+      hostDaOrigem = '';
+    }
+    const palavra = palavraQueAutoriza(hostDaOrigem, cfg.tag.palavrasAutorizadas);
+    if (palavra) {
+      after(() => registrarDominioPorPalavra(origem, palavra, empresaId).catch(() => {}));
+    }
   }
 
   // 9. Regra de roteamento. Em 'ignorar' o hit para aqui, sem virar item: a

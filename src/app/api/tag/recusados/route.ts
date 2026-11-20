@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     const base = process.env.PUBLIC_BASE_URL || '';
     const todos = await listarSitesRecusados(empresaId);
     const sites = todos.filter(
-      (s) => !origemPermitida(`https://${s.host}`, cfg.tag.dominios, base)
+      (s) => !origemPermitida(`https://${s.host}`, cfg.tag.dominios, base, cfg.tag.palavrasAutorizadas)
     );
     return NextResponse.json({ sites });
   } catch (e) {

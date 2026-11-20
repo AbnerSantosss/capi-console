@@ -26,6 +26,7 @@ import { calcularEmq } from '@/lib/emq';
 import { transmitir } from '@/lib/relay';
 import { guardarPerfil } from '@/lib/perfil-atribuicao';
 import { dispararItem } from '@/lib/auto-dispatch';
+import { opcoesDeMoedaDaEmpresa } from '@/lib/moeda';
 import {
   resolverModoPorMarca,
   decisaoDaSonda,
@@ -254,7 +255,8 @@ export async function processarWebhook(
   let moedaNaoReconhecida = false;
   let eventoDeduzido: string | undefined;
   try {
-    const r = parseWebhook(JSON.stringify(payload));
+    // O `$` desta empresa (ver `Integracoes.moedaDoCifrao`).
+    const r = parseWebhook(JSON.stringify(payload), opcoesDeMoedaDaEmpresa(cfg));
     pagamentoNaoConfirmado = r.pagamentoNaoConfirmado;
     moedaNaoReconhecida = r.moedaNaoReconhecida;
     campos = r.fields;
@@ -452,7 +454,8 @@ export async function processarWebhook(
     (veredicto.bloqueiaAutomatico && !veredicto.ehTeste) || moedaBarraAuto;
   const explicacaoDaMoeda = moedaBarraAuto
     ? `A moeda veio como "${texto('currency') ?? ''}", que o console não reconhece. ` +
-      'O evento ficou na fila e não sai para a Meta até a origem mandar um código como BRL ou USD.'
+      'O evento ficou na fila e não sai para a Meta até a origem mandar um código como BRL ou USD. ' +
+      'Se a origem manda "$" e você sabe qual moeda é, escolha em Configurações → "Moeda do símbolo $".'
     : undefined;
 
   const item = await registrarEntrada({

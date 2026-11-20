@@ -1,3 +1,4 @@
+import { estadoDoProcesso } from './estado-do-processo';
 import 'server-only';
 
 import fs from 'node:fs/promises';
@@ -15,6 +16,7 @@ import { sinaisDoPayload } from './inbox-sinais';
 import { gravarAtomico, naFila } from './arquivo-atomico';
 import { EMPRESA_DEFAULT_ID } from './config-store';
 import { LIMITE_POR_EMPRESA, manterUltimosPorEmpresa } from './inbox-teto';
+import type { ResultadoGoogle } from './google-config';
 
 /**
  * Caixa de entrada de webhooks.
@@ -65,6 +67,8 @@ export interface ResultadoPorPixel {
   marcaId: string;
   /** Ausente em registro antigo. Presente em tudo que for gravado agora. */
   pixelId?: string;
+  /** Evento da Meta deste resultado (Purchase, FirstDeposit…). Ausente em registro antigo. */
+  evento?: string;
   status: string;
   httpStatus?: number;
   eventsReceived?: number;
@@ -220,10 +224,21 @@ export interface ItemInbox {
   eventoDeduzido?: boolean;
   /** Um resultado por pixel, preenchido depois do disparo. */
   resultados?: unknown[];
+  /**
+   * O que o GA4 e o Google Ads responderam, um por destino e evento. Separado
+   * de `resultados` de proposito: as metricas e as recusas da Meta leem
+   * `resultados` e nao mudam com a saida do Google.
+   */
+  resultadosGoogle?: ResultadoGoogle[];
 }
 
-let memoria: ItemInbox[] = [];
-let carregado = false;
+// Um objeto só por processo (ver `estado-do-processo.ts`): a página e as rotas
+// de API leem e escrevem a MESMA memória.
+const E = estadoDoProcesso('inbox', () => ({
+  memoria: [] as ItemInbox[],
+  carregado: false,
+  leituraEmVoo: null as Promise<void> | null,
+}));
 
 type Ouvinte = (item: ItemInbox, tipo: 'novo' | 'atualizado') => void;
 const ouvintes = new Set<Ouvinte>();
@@ -302,15 +317,14 @@ export function paraTela(item: ItemInbox): ItemInbox {
  * entrada carregando juntos na primeira tela, o Painel mostrava "0 eventos" —
  * mentira de tela, e da pior espécie, porque um F5 a desfazia.
  */
-let leituraEmVoo: Promise<void> | null = null;
 
 async function carregarDoDisco() {
-  if (carregado) return;
-  if (leituraEmVoo) return leituraEmVoo;
-  leituraEmVoo = lerTudoDoDisco().finally(() => {
-    leituraEmVoo = null;
+  if (E.carregado) return;
+  if (E.leituraEmVoo) return E.leituraEmVoo;
+  E.leituraEmVoo = lerTudoDoDisco().finally(() => {
+    E.leituraEmVoo = null;
   });
-  return leituraEmVoo;
+  return E.leituraEmVoo;
 }
 
 /**
@@ -376,7 +390,7 @@ function reavaliarItemAntigo(item: ItemInbox): void {
 async function lerTudoDoDisco() {
   try {
     const txt = await fs.readFile(ARQ, 'utf8');
-    memoria = txt
+    E.memoria = txt
       .split('\n')
       .filter(Boolean)
       .map((l) => {
@@ -390,7 +404,7 @@ async function lerTudoDoDisco() {
 
     // Teto POR EMPRESA (M-05): cada empresa fica com os ultimos itens DELA.
     // O arquivo no disco nao e tocado; o corte e so do que sobe para a memoria.
-    memoria = manterUltimosPorEmpresa(memoria, LIMITE_MEMORIA, EMPRESA_DEFAULT_ID);
+    E.memoria = manterUltimosPorEmpresa(E.memoria, LIMITE_MEMORIA, EMPRESA_DEFAULT_ID);
 
     // Retrofit dos sinais em item antigo, SO EM MEMORIA.
     //
@@ -406,9 +420,9 @@ async function lerTudoDoDisco() {
     // Item gravado entre a FASE B (13/09) e o plano do painel ja tem
     // `temFbclid` mas NAO tem `temTtclid`: por isso o `continue` exige os dois
     // marcadores, e cada atribuicao e protegida por `=== undefined`.
-    for (const item of memoria) reavaliarItemAntigo(item);
+    for (const item of E.memoria) reavaliarItemAntigo(item);
 
-    for (const item of memoria) {
+    for (const item of E.memoria) {
       if (item.temFbclid !== undefined && item.temTtclid !== undefined) continue;
       const sinais = sinaisDoPayload(item.payload);
       if (item.temFbclid === undefined) item.temFbclid = sinais.temFbclid;
@@ -420,21 +434,28 @@ async function lerTudoDoDisco() {
       }
     }
   } catch {
-    memoria = [];
+    E.memoria = [];
   }
 
   // Reaplica status e resultados gravados depois do recebimento.
   try {
     const txt = await fs.readFile(ARQ_EVENTOS, 'utf8');
-    const porId = new Map(memoria.map((i) => [i.id, i]));
+    const porId = new Map(E.memoria.map((i) => [i.id, i]));
     for (const l of txt.split('\n')) {
       if (!l) continue;
       try {
-        const e = JSON.parse(l) as { tipo: string; id: string; status?: StatusEntrada; resultados?: ResultadoPorPixel[] };
+        const e = JSON.parse(l) as {
+          tipo: string;
+          id: string;
+          status?: StatusEntrada;
+          resultados?: ResultadoPorPixel[];
+          resultadosGoogle?: ResultadoGoogle[];
+        };
         const item = porId.get(e.id);
         if (!item) continue;
         if (e.tipo === 'status' && e.status) item.status = e.status;
         if (e.tipo === 'resultado' && e.resultados) item.resultados = e.resultados;
+        if (e.tipo === 'resultado-google' && e.resultadosGoogle) item.resultadosGoogle = e.resultadosGoogle;
       } catch {
         /* linha corrompida */
       }
@@ -445,12 +466,12 @@ async function lerTudoDoDisco() {
 
   // M-02: a hora da última entrega e a contagem, por empresa e por origem,
   // começam do que a memória já tem. `semearRecebimentos` nunca lança.
-  await semearRecebimentos(memoria, EMPRESA_DEFAULT_ID);
+  await semearRecebimentos(E.memoria, EMPRESA_DEFAULT_ID);
 
   // A trava só sobe no FIM, com `memoria` já preenchida. Se a leitura lançar
   // antes daqui, `carregado` continua `false` e a próxima chamada tenta de novo
   // — melhor do que travar o processo inteiro numa caixa de entrada vazia.
-  carregado = true;
+  E.carregado = true;
 }
 
 async function anotar(registro: Record<string, unknown>) {
@@ -478,16 +499,16 @@ export async function registrarEntrada(
     status: entrada.status ?? 'novo',
   };
 
-  memoria.push(item);
+  E.memoria.push(item);
   // Teto POR EMPRESA (M-05): so a empresa DESTE item pode ter passado do teto,
   // e so ela perde o item mais antigo dela. As outras ficam como estavam.
   const empresaDoItem = item.empresaId ?? EMPRESA_DEFAULT_ID;
   let quantosDaEmpresa = 0;
-  for (const i of memoria) {
+  for (const i of E.memoria) {
     if ((i.empresaId ?? EMPRESA_DEFAULT_ID) === empresaDoItem) quantosDaEmpresa++;
   }
   if (quantosDaEmpresa > LIMITE_MEMORIA) {
-    memoria = manterUltimosPorEmpresa(memoria, LIMITE_MEMORIA, EMPRESA_DEFAULT_ID);
+    E.memoria = manterUltimosPorEmpresa(E.memoria, LIMITE_MEMORIA, EMPRESA_DEFAULT_ID);
   }
 
   await fs.mkdir(DIR, { recursive: true });
@@ -535,7 +556,7 @@ export async function contarComprasDoEmail(
   if (!emailHash) return 0;
   await carregarDoDisco();
   let n = 0;
-  for (const i of memoria) {
+  for (const i of E.memoria) {
     if (!i.emailHash || i.emailHash !== emailHash) continue;
     if (empresaId !== undefined && (i.empresaId ?? EMPRESA_DEFAULT_ID) !== empresaId) continue;
     // `ehCompra` olha o evento da Meta, a mesma regua do painel: duas contas de
@@ -557,8 +578,8 @@ export async function listarEntradas(limite = 50, empresaId?: string): Promise<I
   await carregarDoDisco();
   const base =
     empresaId === undefined
-      ? memoria
-      : memoria.filter((i) => (i.empresaId ?? EMPRESA_DEFAULT_ID) === empresaId);
+      ? E.memoria
+      : E.memoria.filter((i) => (i.empresaId ?? EMPRESA_DEFAULT_ID) === empresaId);
   return [...base].reverse().slice(0, limite).map(paraTela);
 }
 
@@ -576,7 +597,7 @@ export async function inicioDaMemoriaNoTeto(empresaId: string): Promise<number |
   await carregarDoDisco();
   let quantos = 0;
   let inicio = Number.POSITIVE_INFINITY;
-  for (const i of memoria) {
+  for (const i of E.memoria) {
     if ((i.empresaId ?? EMPRESA_DEFAULT_ID) !== empresaId) continue;
     quantos++;
     const t = Date.parse(i.recebidoEm);
@@ -588,13 +609,13 @@ export async function inicioDaMemoriaNoTeto(empresaId: string): Promise<number |
 
 export async function acharEntrada(id: string): Promise<ItemInbox | undefined> {
   await carregarDoDisco();
-  const item = memoria.find((i) => i.id === id);
+  const item = E.memoria.find((i) => i.id === id);
   return item ? paraTela(item) : undefined;
 }
 
 export async function marcarStatus(id: string, status: StatusEntrada) {
   await carregarDoDisco();
-  const item = memoria.find((i) => i.id === id);
+  const item = E.memoria.find((i) => i.id === id);
   if (!item) return undefined;
   item.status = status;
   await anotar({ tipo: 'status', id, status }).catch(() => {});
@@ -605,10 +626,32 @@ export async function marcarStatus(id: string, status: StatusEntrada) {
 /** Guarda o resultado por pixel do disparo e avisa a tela pelo SSE. */
 export async function anotarResultado(id: string, resultados: ResultadoPorPixel[]) {
   await carregarDoDisco();
-  const item = memoria.find((i) => i.id === id);
+  const item = E.memoria.find((i) => i.id === id);
   if (!item) return undefined;
   item.resultados = resultados;
   await anotar({ tipo: 'resultado', id, resultados }).catch(() => {});
+  avisar(item, 'atualizado');
+  return paraTela(item);
+}
+
+/**
+ * Guarda o que o GA4 e o Google Ads responderam, sem apagar o de outro
+ * destino ou evento do mesmo item (Purchase e FirstDeposit convivem).
+ *
+ * 🔴 Um `enviado` ja gravado nunca e trocado por outro status: e ele que
+ * impede o reenvio depois de um reinicio (a deduplicacao em memoria some).
+ */
+export async function anotarResultadoGoogle(id: string, novos: ResultadoGoogle[]) {
+  await carregarDoDisco();
+  const item = E.memoria.find((i) => i.id === id);
+  if (!item || !novos.length) return item ? paraTela(item) : undefined;
+  const chave = (r: ResultadoGoogle) => `${r.destino}|${r.evento}`;
+  const atuais = item.resultadosGoogle ?? [];
+  const jaEnviados = new Set(atuais.filter((r) => r.status === 'enviado').map(chave));
+  const aceitos = novos.filter((n) => !jaEnviados.has(chave(n)));
+  const mantidos = atuais.filter((r) => !aceitos.some((n) => chave(n) === chave(r)));
+  item.resultadosGoogle = [...mantidos, ...aceitos];
+  await anotar({ tipo: 'resultado-google', id, resultadosGoogle: item.resultadosGoogle }).catch(() => {});
   avisar(item, 'atualizado');
   return paraTela(item);
 }
@@ -636,7 +679,7 @@ export async function limparEntradas(empresaId?: string) {
   await carregarDoDisco();
 
   if (empresaId === undefined) {
-    memoria = [];
+    E.memoria = [];
     try {
       await fs.rm(ARQ, { force: true });
       await fs.rm(ARQ_EVENTOS, { force: true });
@@ -708,6 +751,6 @@ export async function limparEntradas(empresaId?: string) {
       /* ainda nao houve disparo nenhum */
     }
 
-    memoria = memoria.filter((i) => !apagados.has(i.id));
+    E.memoria = E.memoria.filter((i) => !apagados.has(i.id));
   });
 }

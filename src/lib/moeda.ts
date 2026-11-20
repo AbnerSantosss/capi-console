@@ -65,7 +65,7 @@ export interface MoedaNormalizada {
   codigo: string | null;
   /** O que veio, só aparado. Vazio quando não veio nada. */
   original: string;
-  /** `true` = não veio moeda nenhuma (o código é o padrão, `BRL`). */
+  /** `true` = não veio moeda nenhuma (o código é o padrão da empresa, ou `BRL`). */
   ausente: boolean;
   /** `true` = há um código ISO confiável em `codigo`. */
   reconhecida: boolean;
@@ -76,14 +76,68 @@ export interface MoedaNormalizada {
 /**
  * Lê a moeda como a origem mandou e devolve o código ISO 4217.
  *
- * - ausente (`''`, `null`, `undefined`) → `BRL`, como sempre foi;
+ * - ausente (`''`, `null`, `undefined`) → `opcoes.moedaPadrao` da empresa,
+ *   ou `BRL` quando a empresa não escolheu (como sempre foi);
  * - `brl`, ` BRL ` → `BRL`;
  * - `R$` → `BRL`, `US$` → `USD`, `€` → `EUR`;
- * - `$`, `XYZ`, `pesos`, número, objeto → não reconhecida (`codigo: null`).
+ * - `$`, `XYZ`, `pesos`, número, objeto → não reconhecida (`codigo: null`);
+ * - `$` com `opcoes.moedaDoCifrao` (ex.: `USD`) → esse código, marcado como
+ *   convertido. É a EMPRESA quem diz o que o `$` dela quer dizer (Duelo, 19/11:
+ *   a Globaltech manda `$` e o depósito é em dólar americano). Sem a opção, o
+ *   `$` continua não reconhecido — o palpite global segue proibido.
  */
-export function normalizarMoeda(bruto: unknown): MoedaNormalizada {
+export interface OpcoesDeMoeda {
+  /** Código ISO 4217 que o `$` sozinho significa para esta empresa. Vazio = não sabe. */
+  moedaDoCifrao?: string;
+  /**
+   * Código ISO 4217 de quando a plataforma NÃO manda moeda nenhuma. Vazio =
+   * `BRL`, o comportamento de sempre. Existe porque o console atende projetos
+   * em outras moedas (19/11/2026): sem isto, um depósito em pesos sem o campo
+   * `currency` iria à Meta como se fosse em reais.
+   */
+  moedaPadrao?: string;
+}
+
+/**
+ * As opções de moeda de UMA empresa, a partir da configuração dela. Um único
+ * lugar monta isto, para o recebimento, o disparo automático e o disparo pelo
+ * botão lerem a moeda com a mesma régua.
+ */
+export function opcoesDeMoedaDaEmpresa(
+  cfg?: { moedaDoCifrao?: string; moedaPadrao?: string } | null
+): OpcoesDeMoeda {
+  return { moedaDoCifrao: cfg?.moedaDoCifrao, moedaPadrao: cfg?.moedaPadrao };
+}
+
+/** As moedas que a tela oferece como padrão da empresa. O servidor aceita qualquer ISO 4217 válido. */
+export const MOEDAS_PADRAO_SUGERIDAS = [
+  'BRL', 'USD', 'EUR', 'ARS', 'MXN', 'CLP', 'COP', 'PEN', 'UYU', 'PYG', 'BOB', 'GBP', 'CAD', 'AUD',
+] as const;
+
+/** O código, se for um ISO 4217 que existe; senão `undefined`. Nunca lança. */
+export function moedaPadraoValida(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const c = v.trim().toUpperCase();
+  return ehCodigoDeMoeda(c) ? c : undefined;
+}
+
+function moedaDeQuemNaoMandou(opcoes?: OpcoesDeMoeda): string {
+  return moedaPadraoValida(opcoes?.moedaPadrao) ?? MOEDA_PADRAO;
+}
+
+/** Os códigos que fazem sentido para um `$` sozinho. A tela oferece só estes. */
+export const MOEDAS_DO_CIFRAO = ['USD', 'ARS', 'MXN', 'UYU', 'CLP', 'COP', 'CAD', 'AUD'] as const;
+
+/** O código, se for uma escolha válida para o `$`; senão `undefined`. Nunca lança. */
+export function moedaDoCifraoValida(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const c = v.trim().toUpperCase();
+  return (MOEDAS_DO_CIFRAO as readonly string[]).includes(c) ? c : undefined;
+}
+
+export function normalizarMoeda(bruto: unknown, opcoes?: OpcoesDeMoeda): MoedaNormalizada {
   if (bruto === null || bruto === undefined) {
-    return { codigo: MOEDA_PADRAO, original: '', ausente: true, reconhecida: true, convertida: false };
+    return { codigo: moedaDeQuemNaoMandou(opcoes), original: '', ausente: true, reconhecida: true, convertida: false };
   }
   if (typeof bruto !== 'string') {
     let original = '';
@@ -96,7 +150,7 @@ export function normalizarMoeda(bruto: unknown): MoedaNormalizada {
   }
   const original = bruto.trim().slice(0, 24);
   if (!original) {
-    return { codigo: MOEDA_PADRAO, original: '', ausente: true, reconhecida: true, convertida: false };
+    return { codigo: moedaDeQuemNaoMandou(opcoes), original: '', ausente: true, reconhecida: true, convertida: false };
   }
   const chave = original.toUpperCase().replace(/\s+/g, '');
   if (ehCodigoDeMoeda(chave)) {
@@ -105,6 +159,12 @@ export function normalizarMoeda(bruto: unknown): MoedaNormalizada {
   const sinonimo = SINONIMOS[chave];
   if (sinonimo) {
     return { codigo: sinonimo, original, ausente: false, reconhecida: true, convertida: true };
+  }
+  if (chave === '$') {
+    const daEmpresa = moedaDoCifraoValida(opcoes?.moedaDoCifrao);
+    if (daEmpresa) {
+      return { codigo: daEmpresa, original, ausente: false, reconhecida: true, convertida: true };
+    }
   }
   return { codigo: null, original, ausente: false, reconhecida: false, convertida: false };
 }

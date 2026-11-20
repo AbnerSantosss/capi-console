@@ -14,6 +14,7 @@ import type { NomeEventoMetaPadrao } from './meta-events';
 // catalogo de eventos da tag entra como VALOR, porque as regras semente dele
 // precisam ir para dentro do arquivo gravado em disco.
 import type { ConfigTag } from './tag-dominios';
+import type { ConfigGoogle } from './google-config';
 import { regrasSementeTag } from './tag-eventos';
 
 // Mesmo motivo: so a FORMA da lista de testes interessa aqui. A regra que decide
@@ -461,6 +462,12 @@ export interface RegraRoteamento {
   marcas: string[];
   modo: ModoRegra;
   ativo: boolean;
+  /**
+   * Evento a mais no PRIMEIRO depósito (FTD), além do `eventoMeta`. Ex.: a regra
+   * do DEPOSIT_PAYMENT manda Purchase em todo depósito e FirstDeposit só no
+   * primeiro. Vazio = nada extra. Ver `primeiro-deposito.ts`.
+   */
+  eventoNoPrimeiroDeposito?: string;
 }
 
 export interface Integracoes {
@@ -512,6 +519,31 @@ export interface Integracoes {
    * arquivo ja vive em `config/`, fora do git (regra 2 do CLAUDE.md).
    */
   testes?: ListaDeTeste;
+  /**
+   * O que o `$` SOZINHO quer dizer para esta empresa (ISO 4217, ex.: `USD`).
+   *
+   * O console nao adivinha o `$` — e dolar, peso argentino, peso mexicano… —
+   * e por isso uma venda com `"currency": "$"` ficava na fila para sempre
+   * (Duelo, 19/11/2026: Globaltech manda `$`, o deposito e em dolar). Quem
+   * opera a empresa sabe; com o campo preenchido, `$` vira esse codigo na
+   * chegada e no disparo. Ausente = comportamento de antes, `$` nao reconhecido.
+   */
+  moedaDoCifrao?: string;
+  /**
+   * A moeda de quando a plataforma NAO manda moeda (ISO 4217, ex.: `ARS`).
+   * Ausente = `BRL`, o comportamento de sempre. Projeto em outra moeda cuja
+   * plataforma omite o campo precisa disto, senao o valor vai a Meta em reais.
+   */
+  moedaPadrao?: string;
+  /**
+   * Saida do mesmo evento para o GA4 (Measurement Protocol) e o Google Ads
+   * (upload de conversoes), pelo servidor. Ausente = nada vai ao Google.
+   *
+   * 🔴 Tem segredos (api_secret, developer token, client secret, refresh
+   * token). A rota `/api/integracoes` NUNCA devolve este bloco nem o aceita no
+   * PUT; quem le e grava e `/api/integracoes/google`, sempre mascarado.
+   */
+  google?: ConfigGoogle;
 }
 
 /* ------------------------------------------------------------------ */

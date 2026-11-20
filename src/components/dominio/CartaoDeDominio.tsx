@@ -169,6 +169,14 @@ export function CartaoDeDominio({
           {proprio && (
             <span className="ml-2 text-caption font-normal text-fg-muted">{proprio}</span>
           )}
+          {dominio.porPalavra && (
+            <span
+              className="ml-2 text-caption font-normal text-fg-muted"
+              title="Entrou sozinho por conter a palavra. Se não for do cliente, remova."
+            >
+              pela palavra &quot;{dominio.porPalavra}&quot;
+            </span>
+          )}
         </span>
       }
       fim={

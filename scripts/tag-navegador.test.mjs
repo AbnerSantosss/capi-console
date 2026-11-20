@@ -494,7 +494,7 @@ const nav = navegadorDeMentira(
 nav.rodar(
   miolo(gerarTagGtm({ endpoint: ENDPOINT, chave: CHAVE, evento: eventoTagPermitido('tag.lead') }))
 );
-ok(nav.janela.cvtag?.versao === 2, 'o nucleo da tag e a versao 2', String(nav.janela.cvtag?.versao));
+ok(nav.janela.cvtag?.versao === 3, 'o nucleo da tag e a versao 3', String(nav.janela.cvtag?.versao));
 
 const colado = nav.enviados[0];
 ok(nav.enviados.length === 1, 'a tag de Lead do GTM, colada sem mexer em nada, manda um hit');
@@ -511,6 +511,29 @@ ok(
 );
 ok(colado?.x?.fbclid === 'IwAR0teste123', 'o fbclid vai em x.fbclid');
 ok(Boolean(colado?.v), 'o visit id vai em v');
+
+// GA4 (19/11/2026): client id do _ga e sessao do _ga_<id>, nos dois formatos do
+// cookie de sessao (GS1 antigo e GS2 atual). Sem eles o evento que o servidor
+// manda ao GA4 cai como (direct)/(not set).
+for (const [rotulo, sessao] of [
+  ['GS2', 'GS2.1.s1763500000$o3$g1$t1763500100$j0$l0$h0'],
+  ['GS1', 'GS1.1.1763500000.3.1.1763500100.0.0.0'],
+]) {
+  const comGa = navegadorDeMentira(
+    'https://gtech.uy/contacto',
+    `_ga=GA1.1.123456789.1763400000;_ga_ZDH70XNY3M=${sessao}`
+  );
+  comGa.rodar(miolo(gerarTagGtm({ endpoint: ENDPOINT, chave: CHAVE, evento: eventoTagPermitido('tag.lead') })));
+  const h = comGa.enviados[0];
+  ok(h?.c?.ga === '123456789.1763400000', `${rotulo}: o client id do GA4 vai em c.ga`, String(h?.c?.ga));
+  ok(h?.c?.gs === '1763500000', `${rotulo}: a sessao do GA4 vai em c.gs`, String(h?.c?.gs));
+}
+const semGa = navegadorDeMentira('https://gtech.uy/contacto', '_ga=lixo');
+semGa.rodar(miolo(gerarTagGtm({ endpoint: ENDPOINT, chave: CHAVE, evento: eventoTagPermitido('tag.lead') })));
+ok(
+  semGa.enviados.length === 1 && !('ga' in (semGa.enviados[0]?.c ?? {})),
+  'cookie _ga fora do formato nao vira client id, e o hit sai do mesmo jeito'
+);
 
 // Janela 0 fura a deduplicacao da sessao: e o mesmo visitante mandando outro Lead.
 nav.rodar(

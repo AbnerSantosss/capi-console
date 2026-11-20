@@ -1,6 +1,7 @@
 // Moeda e dado sensível: os dois pontos que derrubaram ou sujaram a caixa de
 // entrada em 06/10/2026 (UX-01 e UX-14). Roda sem servidor.
-import { normalizarMoeda, formatarDinheiro, ehCodigoDeMoeda } from '../src/lib/moeda.ts';
+import { normalizarMoeda, formatarDinheiro, ehCodigoDeMoeda, moedaDoCifraoValida, moedaPadraoValida, opcoesDeMoedaDaEmpresa } from '../src/lib/moeda.ts';
+import { parseWebhook } from '../src/lib/parser.ts';
 import { limparPayload, MARCA_REMOVIDO } from '../src/lib/payload-sensivel.ts';
 import { readFileSync } from 'node:fs';
 
@@ -37,6 +38,48 @@ ok(normalizarMoeda('R$').convertida === true, '"R$" fica marcado como convertido
 ok(normalizarMoeda(undefined).ausente === true, 'moeda ausente fica marcada como ausente');
 ok(normalizarMoeda('XYZ').reconhecida === false && normalizarMoeda('XYZ').original === 'XYZ', 'moeda desconhecida guarda o texto original');
 ok(ehCodigoDeMoeda('BRL') && !ehCodigoDeMoeda('XYZ') && !ehCodigoDeMoeda('R$'), 'ehCodigoDeMoeda separa BRL de XYZ e de R$');
+
+// 1b. Moeda do `$` por empresa (Duelo, 19/11/2026: Globaltech manda "$" e o
+// depósito é em dólar americano). Sem a opção, o `$` segue NÃO reconhecido.
+ok(normalizarMoeda('$', { moedaDoCifrao: 'USD' }).codigo === 'USD', '"$" com a empresa dizendo USD vira USD');
+ok(normalizarMoeda(' $ ', { moedaDoCifrao: 'usd' }).convertida === true, '"$" convertido fica marcado como convertido');
+ok(normalizarMoeda('$', { moedaDoCifrao: 'ARS' }).codigo === 'ARS', '"$" com a empresa dizendo ARS vira ARS');
+ok(normalizarMoeda('$', {}).codigo === null, '"$" sem escolha da empresa continua não reconhecido');
+ok(normalizarMoeda('$', { moedaDoCifrao: 'BRL' }).codigo === null, '"$" não vira BRL nem por configuração (fora da lista)');
+ok(normalizarMoeda('$', { moedaDoCifrao: 'XYZ' }).codigo === null, 'código inventado na configuração não vale');
+ok(normalizarMoeda('R$', { moedaDoCifrao: 'USD' }).codigo === 'BRL', 'a escolha do "$" não mexe no "R$"');
+ok(normalizarMoeda('EUR', { moedaDoCifrao: 'USD' }).codigo === 'EUR', 'a escolha do "$" não mexe em código pronto');
+ok(normalizarMoeda(undefined, { moedaDoCifrao: 'USD' }).codigo === 'BRL', 'moeda ausente continua BRL');
+// 1c. Moeda padrão por empresa (19/11/2026: projetos em outras moedas). Só
+// vale quando a plataforma NÃO manda moeda; nunca mexe no que veio.
+ok(normalizarMoeda(undefined, { moedaPadrao: 'ARS' }).codigo === 'ARS', 'moeda ausente com a empresa em ARS vira ARS');
+ok(normalizarMoeda('', { moedaPadrao: 'eur' }).codigo === 'EUR', 'moeda vazia com a empresa em eur vira EUR');
+ok(normalizarMoeda(null, { moedaPadrao: 'ARS' }).ausente === true, 'moeda padrão continua marcada como ausente');
+ok(normalizarMoeda('BRL', { moedaPadrao: 'ARS' }).codigo === 'BRL', 'moeda que veio pronta ignora a padrão');
+ok(normalizarMoeda('$', { moedaPadrao: 'ARS' }).codigo === null, 'moeda padrão não decide o "$"');
+ok(normalizarMoeda(undefined, { moedaPadrao: 'XYZ' }).codigo === 'BRL', 'moeda padrão inventada é ignorada (fica BRL)');
+ok(moedaPadraoValida(' pen ') === 'PEN' && moedaPadraoValida('XYZ') === undefined && moedaPadraoValida('R$') === undefined && moedaPadraoValida(3) === undefined, 'moedaPadraoValida aceita só ISO 4217 que existe');
+{
+  const o = opcoesDeMoedaDaEmpresa({ moedaDoCifrao: 'USD', moedaPadrao: 'ARS', outra: 1 });
+  ok(o.moedaDoCifrao === 'USD' && o.moedaPadrao === 'ARS', 'opcoesDeMoedaDaEmpresa leva as duas escolhas');
+  ok(opcoesDeMoedaDaEmpresa(undefined).moedaPadrao === undefined, 'opcoesDeMoedaDaEmpresa sem empresa não inventa moeda');
+  const dep = JSON.parse(readFileSync(new URL('./exemplos/G-DEPOSIT_PAYMENT.json', import.meta.url), 'utf8'));
+  const semMoeda = { ...dep };
+  delete semMoeda.currency;
+  delete semMoeda.moeda;
+  const r = parseWebhook(JSON.stringify(semMoeda), { moedaPadrao: 'ARS' });
+  ok(r.fields.currency === 'ARS' && r.moedaNaoReconhecida === false, 'webhook sem moeda e empresa em ARS: sai como ARS', String(r.fields.currency));
+  ok(parseWebhook(JSON.stringify(semMoeda)).fields.currency === 'BRL', 'webhook sem moeda e sem escolha: BRL como sempre');
+}
+ok(moedaDoCifraoValida(' usd ') === 'USD' && moedaDoCifraoValida('BRL') === undefined && moedaDoCifraoValida(5) === undefined, 'moedaDoCifraoValida aceita só a lista');
+{
+  const dep = JSON.parse(readFileSync(new URL('./exemplos/G-DEPOSIT_PAYMENT.json', import.meta.url), 'utf8'));
+  const comCifrao = JSON.stringify({ ...dep, currency: '$' });
+  const semEscolha = parseWebhook(comCifrao);
+  ok(semEscolha.moedaNaoReconhecida === true && semEscolha.fields.currency === '$', 'webhook com "$" e sem escolha: fica marcado e vai para a fila');
+  const comEscolha = parseWebhook(comCifrao, { moedaDoCifrao: 'USD' });
+  ok(comEscolha.moedaNaoReconhecida === false && comEscolha.fields.currency === 'USD', 'webhook com "$" e empresa em USD: sai como USD', String(comEscolha.fields.currency));
+}
 
 // 2. Formatação: nunca lança, com nada
 const espaco = (s) => s.replace(/ /g, ' ');

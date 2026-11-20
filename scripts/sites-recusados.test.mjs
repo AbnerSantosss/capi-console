@@ -63,7 +63,9 @@ ok(
 );
 // Sem comentário: o arquivo cita "after()" num comentário que não é chamada.
 const chamadasDeAfter = vezes(semComentario(coletor), /\bafter\(/g);
-ok(chamadasDeAfter === 2, 'a7: o coletor continua com as duas chamadas de after() de antes', `(${chamadasDeAfter})`);
+// 19/11/2026: a 3ª é do passo 13, caminho ACEITO (site que entrou pela palavra
+// vai para a lista). A recusa continua sem after(): ver a5.
+ok(chamadasDeAfter === 3, 'a7: o coletor tem as duas chamadas de after() de antes e a do site por palavra', `(${chamadasDeAfter})`);
 ok(
   /import \{ registrarEntrada, mascararEmail, hashDoEmail \} from '@\/lib\/inbox';/.test(coletor),
   'a8: o import do inbox ficou como estava'

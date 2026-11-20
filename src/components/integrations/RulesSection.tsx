@@ -642,6 +642,34 @@ export function RulesSection({
                   </Field>
                 </div>
 
+                {/* 19/11/2026: FTD x redepósito. O Purchase continua em todo
+                    depósito; no primeiro sai também o FirstDeposit. Só aparece
+                    para Purchase, que é o evento de depósito. */}
+                {r.modo !== 'ignorar' && r.eventoMeta === 'Purchase' && (
+                  <label className="flex cursor-pointer items-start gap-2.5">
+                    <Checkbox
+                      className="mt-0.5"
+                      checked={Boolean(r.eventoNoPrimeiroDeposito)}
+                      onCheckedChange={(v) =>
+                        trocar(i, { eventoNoPrimeiroDeposito: v ? 'FirstDeposit' : undefined })
+                      }
+                      aria-label={`No primeiro depósito da regra ${r.eventoOrigem || 'nova'}, enviar também FirstDeposit`}
+                    />
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-label font-medium text-fg-body">
+                        No primeiro depósito, enviar também{' '}
+                        <span className="font-mono">FirstDeposit</span>
+                      </span>
+                      <span className="text-caption text-fg-muted">
+                        Todo depósito continua indo como Compra. Quando a plataforma indica o primeiro
+                        (ex.: approved_deposits = 1), sai também o FirstDeposit, para otimizar a
+                        campanha por FTD. Se o site já manda FirstDeposit pelo navegador, pause lá
+                        para não contar duas vezes.
+                      </span>
+                    </span>
+                  </label>
+                )}
+
                 {r.modo !== 'ignorar' && (
                   <SeletorDePixel
                     modo="varios"

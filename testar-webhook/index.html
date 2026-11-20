@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testador de Webhook</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --borda: #dfe3ea; --texto: #1d2330; --suave: #5d6678;
+    --destaque: #2f6fed; --destaque-texto: #ffffff; --ok: #1f8a4c; --erro: #c23b32; --aviso: #a86400;
+    --codigo: #f1f3f7; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151b; --card: #1a1e26; --borda: #2c3240; --texto: #e6e9ef; --suave: #9aa3b5;
+      --destaque: #5b8cff; --destaque-texto: #0d1017; --ok: #4cc27f; --erro: #ff6b61; --aviso: #f0ad4e; --codigo: #11141a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--texto); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  header { padding: 16px 20px; border-bottom: 1px solid var(--borda); background: var(--card); }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 4px 0 0; color: var(--suave); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 16px; } }
+  section { background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 16px; min-width: 0; }
+  h2 { margin: 0 0 12px; font-size: 15px; }
+  label { display: block; font-size: 13px; color: var(--suave); margin: 10px 0 4px; }
+  select, input, textarea, button { font: inherit; color: var(--texto); }
+  select, input[type=text], input[type=number], textarea {
+    width: 100%; background: var(--codigo); border: 1px solid var(--borda); border-radius: 6px; padding: 8px 10px; min-height: 40px;
+  }
+  textarea { font-family: var(--mono); font-size: 12.5px; min-height: 340px; resize: vertical; white-space: pre; }
+  .linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+  .linha > * { flex: 1 1 140px; min-width: 0; }
+  button { min-height: 40px; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--borda); background: var(--card); cursor: pointer; }
+  button.principal { background: var(--destaque); color: var(--destaque-texto); border-color: var(--destaque); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .check { display: flex; gap: 8px; align-items: center; color: var(--texto); font-size: 13px; margin: 8px 0 0; }
+  .check input { width: 18px; height: 18px; }
+  .aviso { font-size: 13px; padding: 10px 12px; border-radius: 6px; background: var(--codigo); border-left: 3px solid var(--ok); margin: 0 0 12px; }
+  .previa { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; margin: 0; }
+  .previa dt { color: var(--suave); }
+  .previa dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+  .status { font-weight: 700; font-family: var(--mono); }
+  .s-ok { color: var(--ok); } .s-erro { color: var(--erro); } .s-aviso { color: var(--aviso); }
+  pre { background: var(--codigo); border: 1px solid var(--borda); border-radius: 6px; padding: 10px; font: 12.5px/1.45 var(--mono); overflow: auto; max-height: 360px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .historico { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+  .historico li { padding: 8px 0; border-top: 1px solid var(--borda); cursor: pointer; display: flex; gap: 10px; flex-wrap: wrap; }
+  .historico li:first-child { border-top: 0; }
+  .suave { color: var(--suave); }
+  .erro-campo { color: var(--erro); font-size: 13px; margin-top: 6px; min-height: 1em; }
+  details summary { cursor: pointer; font-size: 13px; color: var(--suave); margin-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Testador de Webhook — Polen Track</h1>
+  <p>Manda um payload de plataforma para a URL de entrada e mostra o que o console respondeu. Todo envio sai com e-mail <code>@example.com</code>: o console marca como teste e nada vai para a Meta.</p>
+</header>
+
+<main>
+  <!-- ======== Pedido ======== -->
+  <section aria-labelledby="t-pedido">
+    <h2 id="t-pedido">Pedido</h2>
+
+    <label for="alvo">Para onde enviar</label>
+    <div class="linha">
+      <select id="alvo"></select>
+      <button type="button" id="btn-remover-alvo" style="flex:0 0 auto">Remover</button>
+    </div>
+    <details id="novo-alvo">
+      <summary>Cadastrar uma URL de entrada</summary>
+      <label for="alvo-nome">Nome (ex.: Duelo — produção)</label>
+      <input type="text" id="alvo-nome" maxlength="60" autocomplete="off">
+      <label for="alvo-url">URL de entrada copiada do console (Instalação → Webhook)</label>
+      <input type="text" id="alvo-url" autocomplete="off" spellcheck="false" placeholder="https://polentrack.serversdk.tech/api/webhook/in/…">
+      <p class="suave" style="font-size:12px;margin:6px 0 0">Fica só em <code>testar-webhook/alvos.local</code>, fora do git e do pacote da VPS. A página nunca mostra a URL inteira.</p>
+      <div class="linha" style="margin-top:8px"><button type="button" id="btn-salvar-alvo">Salvar endereço</button></div>
+      <div class="erro-campo" id="erro-alvo" role="alert"></div>
+    </details>
+
+    <label for="exemplo">Payload de exemplo</label>
+    <div class="linha">
+      <select id="exemplo"></select>
+      <button type="button" id="btn-ficticio" style="flex:0 0 auto">Gerar dados fictícios</button>
+    </div>
+    <label class="check"><input type="checkbox" id="ficticio-sempre"> Gerar dados fictícios novos a cada envio</label>
+    <p class="suave" style="font-size:12px;margin:6px 0 0">Preenche nome, telefone, CPF, nascimento, ids do cliente, valor, UTMs, fbp/fbc/fbclid, IP e user agent com dados inventados, no formato da plataforma. O e-mail continua sendo trocado por um <code>@example.com</code> no envio.</p>
+
+    <div class="linha">
+      <div>
+        <label for="moeda">Moeda no corpo</label>
+        <select id="moeda">
+          <option value="__manter">(como está no JSON)</option>
+          <option value="__sem">sem moeda (apaga o campo)</option>
+          <option>BRL</option><option>USD</option><option>$</option><option>R$</option><option>US$</option>
+          <option>USDT</option><option>ARS</option><option>MXN</option><option>EUR</option><option>CLP</option><option>COP</option>
+        </select>
+      </div>
+      <div>
+        <label for="valor">Valor (em unidades: 10 = 10,00)</label>
+        <input type="number" id="valor" step="0.01" min="0" placeholder="(como está)">
+      </div>
+      <button type="button" id="btn-aplicar" style="flex:0 0 auto">Aplicar no JSON</button>
+    </div>
+    <p class="suave" style="font-size:12px;margin:6px 0 0" id="formato-info"></p>
+
+    <label for="corpo">Corpo (JSON — pode editar à vontade)</label>
+    <textarea id="corpo" spellcheck="false"></textarea>
+    <div class="erro-campo" id="erro-json" role="alert"></div>
+
+    <label class="check"><input type="checkbox" id="ids-novos" checked> Gerar ids novos a cada envio (o console deduplica pelo id)</label>
+    <label class="check"><input type="checkbox" id="datas-agora" checked> Trocar as datas do corpo pela hora do envio</label>
+
+    <div class="linha" style="margin-top:14px">
+      <button type="button" id="btn-previa">Ver como o console lê</button>
+      <button type="button" class="principal" id="btn-enviar">Enviar</button>
+    </div>
+  </section>
+
+  <!-- ======== Resposta ======== -->
+  <section aria-labelledby="t-resposta">
+    <h2 id="t-resposta">Resposta</h2>
+    <p class="aviso">Trava dupla no servidor local: todo campo de e-mail vira <code>teste-webhook+…@example.com</code> e o corpo passa pelo parser do próprio console antes de sair. Se ele não for lido como teste, o envio é recusado.</p>
+
+    <div id="saida"><p class="suave">Nada enviado ainda.</p></div>
+
+    <h2 style="margin-top:20px">Envios desta sessão</h2>
+    <ul class="historico" id="historico"><li class="suave">Nenhum.</li></ul>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let exemplos = [];
+
+async function api(caminho, corpo) {
+  const r = await fetch(caminho, corpo === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+  });
+  const json = await r.json().catch(() => ({ erro: 'resposta ilegível do testador' }));
+  return { status: r.status, json };
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ---------- alvos ---------- */
+async function carregarAlvos(selecionar) {
+  const { json } = await api('/api/alvos');
+  const sel = $('alvo');
+  sel.innerHTML = '';
+  if (!json.length) {
+    sel.innerHTML = '<option value="">— cadastre uma URL de entrada abaixo —</option>';
+    $('novo-alvo').open = true;
+  }
+  for (const a of json) {
+    const o = document.createElement('option');
+    o.value = a.id; o.textContent = `${a.nome} · ${a.endereco}`;
+    sel.appendChild(o);
+  }
+  if (selecionar) sel.value = selecionar;
+  $('btn-remover-alvo').disabled = !json.length;
+}
+
+$('btn-salvar-alvo').onclick = async () => {
+  $('erro-alvo').textContent = '';
+  const { status, json } = await api('/api/alvos', { nome: $('alvo-nome').value, url: $('alvo-url').value });
+  if (status !== 200) { $('erro-alvo').textContent = json.erro; return; }
+  $('alvo-nome').value = ''; $('alvo-url').value = '';
+  $('novo-alvo').open = false;
+  carregarAlvos(json.id);
+};
+
+$('btn-remover-alvo').onclick = async () => {
+  const id = $('alvo').value;
+  if (!id) return;
+  const nome = $('alvo').selectedOptions[0]?.textContent ?? '';
+  // Confirmação dentro da página, sem diálogo do navegador.
+  const b = $('btn-remover-alvo');
+  if (b.dataset.confirmar !== id) { b.dataset.confirmar = id; b.textContent = 'Confirmar remoção'; setTimeout(() => { b.dataset.confirmar = ''; b.textContent = 'Remover'; }, 4000); return; }
+  b.dataset.confirmar = ''; b.textContent = 'Remover';
+  await api('/api/alvos/remover', { id });
+  carregarAlvos();
+};
+
+/* ---------- exemplos e formato ---------- */
+function formatoDe(corpo) {
+  if (corpo && corpo.data && typeof corpo.data === 'object' && ('amount' in corpo.data || 'currency' in corpo.data)) {
+    return { nome: 'xWinner', valor: ['data', 'amount'], moeda: ['data', 'currency'], centavos: true };
+  }
+  if (corpo && 'amountMinor' in corpo) return { nome: 'Checkout B', valor: ['amountMinor'], moeda: ['currency'], centavos: true };
+  return { nome: 'Globaltech / plano', valor: ['amount'], moeda: ['currency'], centavos: false };
+}
+
+function mostrarFormato() {
+  try {
+    const f = formatoDe(JSON.parse($('corpo').value));
+    $('formato-info').textContent = `Formato detectado: ${f.nome} — valor em ${f.valor.join('.')}${f.centavos ? ' (em centavos)' : ''}, moeda em ${f.moeda.join('.')}.`;
+  } catch { $('formato-info').textContent = ''; }
+}
+
+async function carregarExemplos() {
+  const { json } = await api('/api/exemplos');
+  exemplos = json;
+  const sel = $('exemplo');
+  sel.innerHTML = '';
+  for (const [i, e] of json.entries()) {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = `${e.plataforma} — ${e.nome}`;
+    sel.appendChild(o);
+  }
+  const g = json.findIndex((e) => e.arquivo === 'G-DEPOSIT_PAYMENT.json');
+  sel.value = g >= 0 ? g : 0;
+  usarExemplo();
+}
+
+function usarExemplo() {
+  const e = exemplos[$('exemplo').value];
+  if (!e) return;
+  $('corpo').value = JSON.stringify(e.corpo, null, 2);
+  $('moeda').value = '__manter'; $('valor').value = '';
+  $('erro-json').textContent = '';
+  mostrarFormato();
+}
+$('exemplo').onchange = usarExemplo;
+$('corpo').addEventListener('input', () => { $('erro-json').textContent = ''; mostrarFormato(); });
+
+function lerCorpo() {
+  try { return JSON.parse($('corpo').value); }
+  catch (e) { $('erro-json').textContent = `JSON inválido: ${e.message}`; return null; }
+}
+
+function no(obj, caminho) { let o = obj; for (const k of caminho.slice(0, -1)) { o[k] ??= {}; o = o[k]; } return [o, caminho.at(-1)]; }
+
+$('btn-aplicar').onclick = () => {
+  const corpo = lerCorpo();
+  if (!corpo) return;
+  const f = formatoDe(corpo);
+  const moeda = $('moeda').value;
+  if (moeda === '__sem') { const [o, k] = no(corpo, f.moeda); delete o[k]; }
+  else if (moeda !== '__manter') { const [o, k] = no(corpo, f.moeda); o[k] = moeda; }
+  const v = $('valor').value;
+  if (v !== '') { const [o, k] = no(corpo, f.valor); o[k] = f.centavos ? Math.round(Number(v) * 100) : Number(v); }
+  $('corpo').value = JSON.stringify(corpo, null, 2);
+  mostrarFormato();
+};
+
+/* ---------- dados fictícios ---------- */
+const NOMES = ['Ana', 'Bruno', 'Carla', 'Diego', 'Elisa', 'Felipe', 'Gabriela', 'Heitor', 'Isabela', 'João', 'Larissa', 'Mateus', 'Natália', 'Otávio', 'Paula', 'Rafael', 'Sofia', 'Thiago', 'Valentina', 'Yuri'];
+const SOBRENOMES = ['Almeida', 'Barbosa', 'Cardoso', 'Duarte', 'Esteves', 'Ferreira', 'Gomes', 'Lima', 'Machado', 'Nogueira', 'Oliveira', 'Pereira', 'Ribeiro', 'Santos', 'Teixeira', 'Vieira'];
+const DDDS = ['11', '21', '31', '41', '47', '51', '61', '71', '81', '85'];
+const ALFA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const sortear = (lista) => lista[Math.floor(Math.random() * lista.length)];
+const inteiro = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+const digitos = (n) => Array.from({ length: n }, () => inteiro(0, 9)).join('');
+const letras = (n) => Array.from({ length: n }, () => sortear(ALFA)).join('');
+const semAcento = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+/** CPF com dígitos verificadores certos (formato válido, número inventado). */
+function cpfFicticio() {
+  const n = Array.from({ length: 9 }, () => inteiro(0, 9));
+  const dv = (base) => { const s = base.reduce((a, d, i) => a + d * (base.length + 1 - i), 0); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  n.push(dv(n)); n.push(dv(n));
+  return n.join('');
+}
+
+function pessoaFicticia() {
+  const nome = sortear(NOMES), sobrenome = `${sortear(SOBRENOMES)} ${sortear(SOBRENOMES)}`;
+  const agora = Date.now();
+  const fbclid = `IwZXh0bgNhZW0B${letras(24)}`;
+  const campanha = `5256${digitos(10)}`, conjunto = `5256${digitos(10)}`, anuncio = `5256${digitos(10)}`;
+  const placement = sortear(['Instagram_Feed', 'Instagram_Stories', 'Instagram_Reels', 'Facebook_Mobile_Feed']);
+  return {
+    nome: `${nome} ${sobrenome}`,
+    usuario: semAcento(`${nome}${sobrenome.split(' ')[0]}${inteiro(1, 99)}`).toLowerCase(),
+    telefone: `${sortear(DDDS)}9${inteiro(6, 9)}${digitos(7)}`,
+    cpf: cpfFicticio(),
+    nascimento: `${inteiro(1970, 2004)}-${String(inteiro(1, 12)).padStart(2, '0')}-${String(inteiro(1, 28)).padStart(2, '0')}`,
+    idCliente: String(inteiro(100000, 999999)),
+    fbp: `fb.1.${agora - inteiro(60, 3600) * 1000}.${digitos(10)}`,
+    fbc: `fb.1.${agora - inteiro(60, 600) * 1000}.${fbclid}`,
+    fbclid,
+    campanha, conjunto, anuncio, placement,
+    ip: `${sortear([177, 179, 186, 187, 189, 191, 200, 201])}.${inteiro(1, 254)}.${inteiro(1, 254)}.${inteiro(1, 254)}`,
+    ua: sortear([
+      'Mozilla/5.0 (Linux; Android 15; SM-A556E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/500.0.0.0;]',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 400.0.0.0',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+    ]),
+  };
+}
+
+/**
+ * Troca, em qualquer profundidade, os campos de pessoa e de atribuição pelo
+ * dado inventado. Só mexe em chave que já existe no corpo: o formato de cada
+ * plataforma continua o mesmo, inclusive os campos que ela manda como null.
+ */
+function aplicarFicticio(corpo) {
+  const p = pessoaFicticia();
+  const urlOrigem = `https://exemplo.com/?placement=${p.placement}&ad_id=${p.anuncio}&utm_source=facebook&utm_campaign=${p.campanha}&fbclid=${p.fbclid}`;
+  const porChave = {
+    name: p.nome, user_name: p.nome, nome: p.nome, full_name: p.nome,
+    user_username: p.usuario, username: p.usuario,
+    phone: p.telefone, user_phone: p.telefone, telefone: p.telefone,
+    taxid: p.cpf, user_document: p.cpf, document: p.cpf, cpf: p.cpf,
+    birth_date: p.nascimento, user_birth_date: p.nascimento,
+    external_id: p.idCliente, customer_id: `cliente-${p.idCliente}`, user_id: Number(p.idCliente),
+    fbp: p.fbp, fbc: p.fbc, fbclid: p.fbclid,
+    utm_source: 'facebook', utm_medium: 'cpc', utm_campaign: p.campanha, utm_term: p.conjunto, utm_content: p.anuncio,
+    placement: p.placement, campaign_id: p.campanha,
+    ip: p.ip, ipaddress: p.ip, user_agent: p.ua, useragent: p.ua,
+    referrer: 'https://l.instagram.com/', landing_page: urlOrigem, eventsourceurl: urlOrigem,
+  };
+  const andar = (v, pai) => {
+    if (Array.isArray(v)) return v.map((x) => andar(x, pai));
+    if (!v || typeof v !== 'object') return v;
+    for (const k of Object.keys(v)) {
+      const chave = k.toLowerCase();
+      if (pai === 'utm' && ['source', 'medium', 'campaign', 'term', 'content'].includes(chave)) {
+        v[k] = porChave[`utm_${chave}`];
+      } else if (pai === 'product' || pai === 'produto') {
+        // nome e id do produto não são dados da pessoa
+      } else if (chave in porChave && (v[k] === null || typeof v[k] !== 'object')) {
+        v[k] = porChave[chave];
+      } else {
+        andar(v[k], chave);
+      }
+    }
+    return v;
+  };
+  andar(corpo, '');
+  // Valor de uma compra comum, no campo e na unidade de cada formato,
+  // a menos que o campo "Valor" da tela esteja preenchido.
+  if (String($('valor').value).trim() !== '') return corpo;
+  const f = formatoDe(corpo);
+  const valor = sortear([5, 10, 19.9, 20, 27.9, 30, 47, 50, 97, 100]);
+  const [o, k] = no(corpo, f.valor);
+  o[k] = f.centavos ? Math.round(valor * 100) : valor;
+  return corpo;
+}
+
+function gerarFicticioNoCampo() {
+  const corpo = lerCorpo();
+  if (!corpo) return false;
+  $('corpo').value = JSON.stringify(aplicarFicticio(corpo), null, 2);
+  mostrarFormato();
+  return true;
+}
+$('btn-ficticio').onclick = gerarFicticioNoCampo;
+
+/* ---------- saída ---------- */
+function previaHtml(p) {
+  if (!p) return '';
+  if (!p.ok) return `<p class="s-erro">${esc(p.erro)}</p>`;
+  const moeda = p.moedaNaoReconhecida
+    ? `${esc(p.moeda ?? '')} <span class="s-aviso">(não reconhecida sem a configuração da empresa — no console vale a "Moeda do símbolo $")</span>`
+    : esc(p.moeda ?? '— (vale a moeda padrão da empresa)');
+  return `<dl class="previa">
+    <dt>Evento</dt><dd>${esc(p.evento ?? '—')} → ${esc(p.eventoMeta ?? 'sem evento da Meta')}</dd>
+    <dt>Classificação</dt><dd>${esc(p.classificacao ?? '—')}</dd>
+    <dt>Valor</dt><dd>${esc(p.valor ?? '—')}</dd>
+    <dt>Moeda</dt><dd>${moeda}</dd>
+    <dt>E-mail</dt><dd>${esc(p.email ?? '—')}</dd>
+    <dt>Pedido</dt><dd>${esc(p.pedido ?? '—')}</dd>
+    <dt>Marcado como teste</dt><dd class="${p.ehTeste ? 's-ok' : 's-erro'}">${p.ehTeste ? 'sim — não vai para a Meta' : 'NÃO'}</dd>
+  </dl>`;
+}
+
+function mostrarRegistro(r) {
+  const s = r.resposta?.status ?? 0;
+  const classe = s >= 200 && s < 300 ? 's-ok' : s >= 400 || s === 0 ? 's-erro' : 's-aviso';
+  const corpoResp = typeof r.resposta?.corpo === 'string' ? r.resposta.corpo : JSON.stringify(r.resposta?.corpo, null, 2);
+  $('saida').innerHTML = `
+    <p><span class="status ${classe}">${s || '—'} ${esc(r.resposta?.statusTexto ?? '')}</span>
+       <span class="suave">· ${r.resposta?.ms ?? '?'} ms · ${esc(r.alvo)} · ${new Date(r.quando).toLocaleTimeString('pt-BR')}</span></p>
+    <h2 style="margin-top:12px">Como o console lê (prévia local)</h2>
+    ${previaHtml(r.previa)}
+    <details open><summary>Resposta do Polen Track</summary><pre>${esc(corpoResp)}</pre></details>
+    <details><summary>Corpo que saiu</summary><pre>${esc(JSON.stringify(r.corpoEnviado, null, 2))}</pre></details>
+    <p class="suave" style="font-size:12px;margin-top:10px">Confira o item na Caixa de entrada do console: ele aparece marcado como teste.</p>`;
+}
+
+async function carregarHistorico() {
+  const { json } = await api('/api/historico');
+  const ul = $('historico');
+  if (!json.length) { ul.innerHTML = '<li class="suave">Nenhum.</li>'; return; }
+  ul.innerHTML = '';
+  for (const r of json) {
+    const li = document.createElement('li');
+    const s = r.resposta?.status ?? 0;
+    li.innerHTML = `<span class="status ${s >= 200 && s < 300 ? 's-ok' : 's-erro'}">${s || '—'}</span>
+      <span>${esc(r.exemplo ?? 'corpo livre')}</span>
+      <span class="suave">${esc(r.previa?.valor ?? '')} ${esc(r.previa?.moeda ?? '')} · ${esc(r.alvo)} · ${new Date(r.quando).toLocaleTimeString('pt-BR')}</span>`;
+    li.onclick = () => mostrarRegistro(r);
+    ul.appendChild(li);
+  }
+}
+
+$('btn-previa').onclick = async () => {
+  const corpo = lerCorpo();
+  if (!corpo) return;
+  const { json } = await api('/api/previa', { corpo, idsNovos: $('ids-novos').checked, datasAgora: $('datas-agora').checked });
+  $('saida').innerHTML = `<h2>Como o console lê (nada foi enviado)</h2>${previaHtml(json.previa)}
+    <details><summary>Corpo que sairia</summary><pre>${esc(JSON.stringify(json.corpoEnviado, null, 2))}</pre></details>`;
+};
+
+$('btn-enviar').onclick = async () => {
+  if ($('ficticio-sempre').checked && !gerarFicticioNoCampo()) return;
+  const corpo = lerCorpo();
+  if (!corpo) return;
+  const b = $('btn-enviar');
+  b.disabled = true; b.textContent = 'Enviando…';
+  try {
+    const exemplo = exemplos[$('exemplo').value]?.arquivo ?? null;
+    const { status, json } = await api('/api/enviar', {
+      alvoId: $('alvo').value, corpo, exemplo,
+      idsNovos: $('ids-novos').checked, datasAgora: $('datas-agora').checked,
+    });
+    if (status !== 200) {
+      $('saida').innerHTML = `<p class="s-erro">${esc(json.erro)}</p>${previaHtml(json.previa)}`;
+    } else {
+      mostrarRegistro(json);
+      carregarHistorico();
+    }
+  } finally { b.disabled = false; b.textContent = 'Enviar'; }
+};
+
+carregarAlvos();
+carregarExemplos();
+carregarHistorico();
+</script>
+</body>
+</html>

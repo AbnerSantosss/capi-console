@@ -41,6 +41,10 @@ export interface Integracoes {
    * depois do primeiro save. `cfg.testes?.emails ?? []` em todo lugar.
    */
   testes?: ListaDeTeste;
+  /** O que o `$` sozinho quer dizer nesta empresa (ex.: `USD`). `''` no save = apagar. */
+  moedaDoCifrao?: string;
+  /** A moeda de quando a plataforma não manda moeda (ex.: `ARS`). `''` no save = voltar a BRL. */
+  moedaPadrao?: string;
 }
 
 export interface Entrega {

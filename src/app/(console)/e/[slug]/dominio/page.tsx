@@ -54,6 +54,7 @@ export default async function DominioDaEmpresa({
         empresaId={empresaId}
         slug={empresa.slug}
         dominios={integracoes.tag.dominios}
+        palavras={integracoes.tag.palavrasAutorizadas ?? []}
         publicBaseUrl={process.env.PUBLIC_BASE_URL}
       />
     </main>

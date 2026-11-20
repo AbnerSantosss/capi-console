@@ -7,13 +7,16 @@ import { extrairAtribuicao, registrarDisparo } from './attribution-log';
 import { enriquecer } from './perfil-atribuicao';
 import { jaEnviado, marcarEnviado } from './dedup';
 import { transmitir } from './relay';
-import { marcarStatus, anotarResultado, type ItemInbox } from './inbox';
+import { marcarStatus, anotarResultado, anotarResultadoGoogle, type ItemInbox } from './inbox';
+import { enviarAoGoogle, googleQuer } from './saida-google';
+import type { ResultadoGoogle } from './google-config';
 import { ehTesteInterno } from './parser';
 import { avaliarTeste } from './deteccao-de-teste';
 import { pixelAceitaAuto } from './modo-por-marca';
 import { normalizarTelefone } from './telefone';
-import { normalizarMoeda } from './moeda';
+import { normalizarMoeda, opcoesDeMoedaDaEmpresa } from './moeda';
 import { lerErroDaMeta, type ErroDaMetaLido } from './erro-meta';
+import { eventoExtraDoPrimeiroDeposito, eventIdDoExtra } from './primeiro-deposito';
 
 /**
  * Disparo de um item da caixa de entrada para um ou mais pixels.
@@ -67,6 +70,12 @@ export interface ResultadoDisparoAuto {
      * qualquer caminho — automatico ou botao. Ver `deOutraEmpresa` abaixo.
      */
     | 'pixel-de-outra-empresa';
+  /**
+   * Evento da Meta deste resultado. Um item pode gerar mais de um evento (o
+   * Purchase e o FirstDeposit do primeiro depósito, ver `primeiro-deposito.ts`),
+   * e sem isto a tela não saberia de qual dos dois é o "enviado".
+   */
+  evento?: string;
   httpStatus?: number;
   eventsReceived?: number;
   fbtraceId?: string;
@@ -85,14 +94,56 @@ function paraUnix(iso?: string): number {
   return Number.isNaN(d.getTime()) ? Math.floor(Date.now() / 1000) : Math.floor(d.getTime() / 1000);
 }
 
-export async function dispararItem(params: {
+export interface ParamsDisparo {
   item: ItemInbox;
   campos: Record<string, string | boolean>;
   eventoMeta: string;
   marcas: string[];
   origem: 'auto' | 'manual';
-}): Promise<ResultadoDisparoAuto[]> {
+}
+
+/**
+ * Dispara o evento do item e, no PRIMEIRO depósito, o evento extra da regra.
+ *
+ * O extra (normalmente `FirstDeposit`) só sai quando a regra do item pede, o
+ * evento enviado é o da própria regra e o payload marca o primeiro depósito
+ * (ver `primeiro-deposito.ts`). Ele passa pelo MESMO caminho do principal:
+ * teste, suspeita, Pixel desligado e deduplicação valem igual, e o resultado
+ * dos dois fica no item, cada um com o seu `evento`.
+ *
+ * Vale para o automático e para o botão "Disparar agora".
+ */
+export async function dispararItem(params: ParamsDisparo): Promise<ResultadoDisparoAuto[]> {
+  const principal = await dispararUmEvento(params);
+
+  const empresa = params.item.empresaId ?? EMPRESA_DEFAULT_ID;
+  const cfg = await lerIntegracoes(empresa).catch(() => undefined);
+  const regra = params.item.regraId ? cfg?.regras?.find((r) => r.id === params.item.regraId) : undefined;
+  const extra = eventoExtraDoPrimeiroDeposito({
+    regra,
+    eventoMeta: params.eventoMeta,
+    payload: params.item.payload,
+  });
+  if (!extra) return principal;
+
+  const campos = { ...params.campos };
+  const idExtra = eventIdDoExtra(typeof campos.eventId === 'string' ? campos.eventId : undefined, extra);
+  if (idExtra) campos.eventId = idExtra;
+  else delete campos.eventId;
+
+  const doExtra = await dispararUmEvento({ ...params, campos, eventoMeta: extra, anteriores: principal });
+  return [...principal, ...doExtra];
+}
+
+async function dispararUmEvento(
+  params: ParamsDisparo & {
+    /** Resultados de um evento anterior do MESMO item, que continuam gravados junto. */
+    anteriores?: ResultadoDisparoAuto[];
+  }
+): Promise<ResultadoDisparoAuto[]> {
   const { item, eventoMeta } = params;
+  const marcar = (rs: ResultadoDisparoAuto[]) => rs.map((r) => ({ ...r, evento: eventoMeta }));
+  const comAnteriores = (rs: ResultadoDisparoAuto[]) => [...(params.anteriores ?? []), ...marcar(rs)];
   const alvos = params.marcas.length ? params.marcas : ['default'];
 
   /**
@@ -144,9 +195,8 @@ export async function dispararItem(params: {
    * impedir uma venda real de sair. Sem ela, a trava volta a ser exatamente a
    * de antes: o padrao conhecido, que nunca dependeu de arquivo nenhum.
    */
-  const listaDeTeste = await lerIntegracoes(empresaDoItem)
-    .then((cfg) => cfg.testes)
-    .catch(() => undefined);
+  const cfgDaEmpresa = await lerIntegracoes(empresaDoItem).catch(() => undefined);
+  const listaDeTeste = cfgDaEmpresa?.testes;
 
   const veredicto = avaliarTeste(
     {
@@ -194,9 +244,9 @@ export async function dispararItem(params: {
         };
       })
     );
-    await anotarResultado(item.id, ignorados);
+    await anotarResultado(item.id, comAnteriores(ignorados));
     console.log(`[auto-dispatch] ${eventoMeta} inbox=${item.id} -> teste interno, nada enviado`);
-    return ignorados;
+    return marcar(ignorados);
   }
 
   /**
@@ -233,9 +283,9 @@ export async function dispararItem(params: {
         };
       })
     );
-    await anotarResultado(item.id, barrados);
+    await anotarResultado(item.id, comAnteriores(barrados));
     console.log(`[auto-dispatch] ${eventoMeta} inbox=${item.id} -> suspeita de teste, automático barrado`);
-    return barrados;
+    return marcar(barrados);
   }
 
   // 2. Enriquecimento pelo perfil guardado no pre-checkout.
@@ -260,7 +310,10 @@ export async function dispararItem(params: {
 
   // A moeda vai SEMPRE em ISO 4217. `R$` vira BRL; o que o console nao
   // reconhece nao vira BRL por palpite — o envio e recusado logo abaixo.
-  const moeda = normalizarMoeda(t('currency'));
+  //
+  // O `$` sozinho so vira codigo quando a EMPRESA disse qual e (`moedaDoCifrao`).
+  // Vale tambem para o disparo pelo formulario, que relê a moeda como veio.
+  const moeda = normalizarMoeda(t('currency'), opcoesDeMoedaDaEmpresa(cfgDaEmpresa));
 
   const eventInput: EventInput = {
     event_name: eventoMeta,
@@ -470,12 +523,45 @@ export async function dispararItem(params: {
     }
   }
 
+  /**
+   * Google (GA4 e Google Ads): o MESMO evento, pela API, sem depender do
+   * navegador (19/11/2026). Chega aqui so o que passou pelas travas de teste e
+   * de suspeita, como a Meta. No automatico, todos os Pixels desligados = a
+   * empresa nao quer este evento saindo sozinho, e o Google respeita isso.
+   * Um destino recusando nao segura o outro, nem a Meta.
+   */
+  const automaticoDesligado =
+    params.origem === 'auto' && resultados.length > 0 && resultados.every((r) => r.status === 'pixel-desligado');
+  let resultadosGoogle: ResultadoGoogle[] = [];
+  if (!automaticoDesligado && googleQuer(cfgDaEmpresa?.google, eventoMeta)) {
+    try {
+      resultadosGoogle = await enviarAoGoogle({
+        cfg: cfgDaEmpresa?.google,
+        eventoMeta,
+        t,
+        identidade,
+        eventTime: evento.event_time,
+        valor: identidade.valor,
+        moeda: moeda.codigo ?? undefined,
+        moedaInvalida: moeda.codigo === null && t('value') !== undefined,
+        telefone,
+        anteriores: item.resultadosGoogle,
+      });
+      await anotarResultadoGoogle(item.id, resultadosGoogle);
+    } catch (e) {
+      console.error(`[auto-dispatch] google inbox=${item.id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   const algumEnviado = resultados.some((r) => r.status === 'enviado');
   if (algumEnviado) await marcarStatus(item.id, 'disparado');
-  await anotarResultado(item.id, resultados);
+  await anotarResultado(item.id, comAnteriores(resultados));
   console.log(
     `[auto-dispatch] ${eventoMeta} inbox=${item.id} -> ` +
-      resultados.map((r) => `${r.marcaId}:${r.status}${r.httpStatus ? ' ' + r.httpStatus : ''}`).join(', ')
+      [
+        ...resultados.map((r) => `${r.marcaId}:${r.status}${r.httpStatus ? ' ' + r.httpStatus : ''}`),
+        ...resultadosGoogle.map((r) => `${r.destino}:${r.status}${r.httpStatus ? ' ' + r.httpStatus : ''}`),
+      ].join(', ')
   );
-  return resultados;
+  return marcar(resultados);
 }

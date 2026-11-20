@@ -1,3 +1,4 @@
+import { estadoDoProcesso } from './estado-do-processo';
 import 'server-only';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -72,6 +73,12 @@ const CAMPOS = [
   'msclkid',
   'referrer',
   'fbclid',
+  // Google (19/11/2026): a venda do webhook herda da visita o que liga o evento
+  // a sessao do GA4 e ao clique do Google Ads. Tambem nunca vao para a Meta.
+  'gaClientId',
+  'gaSessionId',
+  'gbraid',
+  'wbraid',
 ] as const;
 
 type Campo = (typeof CAMPOS)[number];
@@ -88,7 +95,7 @@ interface Perfil {
  * entao, com a carga em voo compartilhada, nenhum append acontece durante a
  * troca do arquivo, que e o unico jeito de a compactacao perder uma linha.
  */
-let carga: Promise<Map<string, Perfil>> | null = null;
+const P = estadoDoProcesso('perfil-atribuicao', () => ({ carga: null as Promise<Map<string, Perfil>> | null }));
 
 /** Identificador de visita aceitavel: longo o bastante e sem lixo/espaco. */
 const RE_VISIT_ID = /^[\w.:-]{8,128}$/;
@@ -201,7 +208,7 @@ async function ler(): Promise<Map<string, Perfil>> {
 }
 
 function carregar(): Promise<Map<string, Perfil>> {
-  return (carga ??= ler());
+  return (P.carga ??= ler());
 }
 
 /**
@@ -286,5 +293,5 @@ export async function enriquecer(
 
 /** So para teste: descarta o cache em memoria e rele o jsonl. */
 export function _limparCache() {
-  carga = null;
+  P.carga = null;
 }

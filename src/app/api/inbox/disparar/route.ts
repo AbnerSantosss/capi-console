@@ -13,6 +13,7 @@ import { dispararItem } from '@/lib/auto-dispatch';
 import { exigirSessao } from '@/lib/sessao';
 import { ehNomePadraoMeta } from '@/lib/meta-events';
 import { erroDeRota } from '@/lib/erro-api';
+import { opcoesDeMoedaDaEmpresa } from '@/lib/moeda';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,12 +56,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const r = parseWebhook(JSON.stringify(item.payload));
     // As regras — e os Pixels que elas citam — sao as DA EMPRESA DO ITEM, que a
     // linha acima garante ser a da requisicao. Ler as da `default` aqui faria o
     // fallback `regra.marcas` disparar o item de um cliente no Pixel de outro.
     // O resto da rota nao muda: travas, dedupe e `anotarResultado` intactos.
     const cfg = await lerIntegracoes(empresaId);
+    const r = parseWebhook(JSON.stringify(item.payload), opcoesDeMoedaDaEmpresa(cfg));
     const regra = r.eventoOrigem ? acharRegra(cfg, r.eventoOrigem) : undefined;
     // Trava 1: regra em Ignorar nao dispara nem por clique. A tela ja esconde o
     // botao; isto fecha a porta para requisicao repetida, aba velha e curl.
@@ -155,7 +156,9 @@ export async function POST(request: NextRequest) {
     }
 
     const resultados = await dispararItem({ item, campos: r.fields, eventoMeta, marcas, origem: 'manual' });
-    return NextResponse.json({ resultados });
+    // O que o GA4 e o Google Ads responderam vai junto, para a tela mostrar.
+    const depois = await acharEntrada(item.id);
+    return NextResponse.json({ resultados, resultadosGoogle: depois?.resultadosGoogle ?? [] });
   } catch (e) {
     // T-M09: falha inesperada. A frase manda conferir a Fila antes de repetir,
     // porque o tropeço pode ter vindo DEPOIS de o evento sair.

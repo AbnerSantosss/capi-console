@@ -1,3 +1,4 @@
+import { estadoDoProcesso } from './estado-do-processo';
 import 'server-only';
 
 import fs from 'node:fs/promises';
@@ -124,7 +125,8 @@ export async function gravarAtomico(
 /* B-2 — fila de escrita em processo                                    */
 /* ------------------------------------------------------------------ */
 
-const filas = new Map<string, Promise<unknown>>();
+// Uma fila por processo, não por cópia do módulo (ver `estado-do-processo.ts`).
+const filas = estadoDoProcesso('filas-de-escrita', () => ({ m: new Map<string, Promise<unknown>>() })).m;
 
 /**
  * Serializa operações sobre a mesma chave (um arquivo) numa cadeia de Promises.

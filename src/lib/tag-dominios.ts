@@ -42,6 +42,11 @@ export interface DominioTag {
   /** ISO do ultimo hit recebido deste Origin. Vazio = tag nunca chamou. */
   ultimoHit?: string;
   hits: number;
+  /**
+   * Preenchido quando o site entrou sozinho na lista por conter uma palavra de
+   * `ConfigTag.palavrasAutorizadas` (ex.: 'duelo'). Vazio = cadastrado a mão.
+   */
+  porPalavra?: string;
 }
 
 /**
@@ -54,6 +59,13 @@ export interface DominioTag {
 export interface ConfigTag {
   chave: string;
   dominios: DominioTag[];
+  /**
+   * Palavras que autorizam um site sozinhas (criado em 19/11/2026, pedido do
+   * Duelo, que gira de domínio: duelo777.net, duelo.fun, duelo.bet...). Um site
+   * cujo NOME registrável contém a palavra passa sem cadastro e entra na lista
+   * no primeiro hit, marcado com `porPalavra`. Ver `palavraQueAutoriza`.
+   */
+  palavrasAutorizadas?: string[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -199,7 +211,8 @@ export function hostDaTag(d: DominioTag, baseFallback: string): string {
 export function origemPermitida(
   origin: string | null,
   dominios: DominioTag[],
-  base: string
+  base: string,
+  palavras: readonly string[] = []
 ): string | null {
   const cru = String(origin ?? '').trim();
   if (!cru) return null;
@@ -237,6 +250,87 @@ export function origemPermitida(
       // navegador compara. Ecoar outra coisa derruba a resposta no CORS.
       return u.origin;
     }
+  }
+  // Por último, a palavra da empresa. Só vale para nome de domínio de verdade:
+  // IP e host sem ponto nunca casam (ver `palavraQueAutoriza`).
+  if (palavraQueAutoriza(host, palavras)) return u.origin;
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Autorização por palavra                                             */
+/* ------------------------------------------------------------------ */
+
+/** Tamanho mínimo da palavra: 'bet' ou 'app' já casariam meio mundo com menos. */
+export const MIN_PALAVRA = 4;
+/** Teto de palavras por empresa. */
+export const MAX_PALAVRAS = 10;
+
+/** Minúsculas, sem espaço e sem acento. Não valida: o par é `erroDaPalavra`. */
+export function normalizarPalavra(v: string): string {
+  return String(v ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/s+/g, '');
+}
+
+/** Erro legível, ou null se a palavra serve. Espera a palavra já normalizada. */
+export function erroDaPalavra(v: string): string | null {
+  const p = String(v ?? '');
+  if (!p) return 'Escreva a palavra.';
+  if (p.length < MIN_PALAVRA) return `Mínimo de ${MIN_PALAVRA} letras: palavra curta autoriza site demais.`;
+  if (p.length > 63) return 'Máximo de 63 caracteres.';
+  if (!/^[a-z0-9-]+$/.test(p)) return 'Só letras sem acento, dígitos e hífen.';
+  return null;
+}
+
+/**
+ * Segundo nível que vem antes de um país (com.br, co.uk, net.ar...). Lista curta
+ * de propósito: errar aqui só faz uma palavra NÃO casar, nunca casar a mais.
+ */
+const SEGUNDO_NIVEL = new Set([
+  'com', 'net', 'org', 'gov', 'edu', 'co', 'ac', 'or', 'ne', 'go', 'mil', 'biz',
+  'info', 'nom', 'ind', 'adv', 'eng', 'med', 'art', 'app', 'blog', 'tv', 'gob',
+  'gub', 'web', 'ltd', 'plc', 'me',
+]);
+
+/**
+ * O rótulo que o dono do site registrou: 'duelo777' em 'tk.duelo777.net',
+ * 'loja' em 'm.loja.com.br'. É só nele que a palavra é procurada.
+ *
+ * 🔴 POR QUE NÃO O HOST INTEIRO: a chave da tag é pública. Procurar no host
+ * inteiro deixaria qualquer um montar 'duelo.site-do-atacante.xyz' (ou
+ * 'duelo.vercel.app', que é de graça) e mandar evento falso para o Pixel do
+ * cliente. No nome registrável, o atacante teria de comprar um domínio com a
+ * palavra no nome — o risco que sobra, e que a lista na tela deixa à vista.
+ */
+export function nomeRegistravel(host: string): string {
+  const rotulos = String(host ?? '').toLowerCase().split('.').filter(Boolean);
+  if (rotulos.length < 2) return '';
+  const tld = rotulos[rotulos.length - 1];
+  const segundo = rotulos[rotulos.length - 2];
+  if (rotulos.length >= 3 && tld.length === 2 && SEGUNDO_NIVEL.has(segundo)) {
+    return rotulos[rotulos.length - 3];
+  }
+  return segundo;
+}
+
+/**
+ * A palavra que autoriza este host, ou null. Host precisa ser um nome de
+ * domínio válido (mesma régua do cadastro manual: sem IP, sem localhost).
+ */
+export function palavraQueAutoriza(host: string, palavras: readonly string[] | undefined): string | null {
+  if (!Array.isArray(palavras) || palavras.length === 0) return null;
+  const h = normalizarDominio(host);
+  if (!h || erroDoDominio(h) !== null) return null;
+  const nome = nomeRegistravel(h);
+  if (!nome) return null;
+  for (const bruta of palavras) {
+    const p = normalizarPalavra(bruta);
+    if (erroDaPalavra(p) !== null) continue;
+    if (nome.includes(p)) return p;
   }
   return null;
 }

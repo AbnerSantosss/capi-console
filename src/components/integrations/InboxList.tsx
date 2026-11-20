@@ -69,6 +69,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
+import { ROTULO_STATUS_GOOGLE, type ResultadoGoogle, type StatusGoogle } from '@/lib/google-config';
 import { ItemDeLista, AnimatePresence } from '@/components/common/motion';
 import { SeletorDePixel, nomeDoPixel } from '@/components/pixels/SeletorDePixel';
 import { useBrandStore, type MarcaPublica } from '@/stores/useBrandStore';
@@ -105,6 +106,8 @@ import { DialogoReenvio } from './DialogoReenvio';
 
 interface ResultadoDisparo {
   marcaId: string;
+  /** Evento da Meta deste resultado (Purchase, FirstDeposit…). Ausente em registro antigo. */
+  evento?: string;
   /**
    * Ausente em registro gravado antes de o ID do Pixel ser guardado junto.
    * A leitura tolera a falta: vira "Pixel removido" sem numero, e nao quebra.
@@ -190,6 +193,8 @@ export interface ItemInbox {
   status: 'novo' | 'carregado' | 'disparado' | 'ignorado';
   payload: unknown;
   resultados?: ResultadoDisparo[];
+  /** GA4 e Google Ads (19/11/2026): o mesmo item, outro destino. */
+  resultadosGoogle?: ResultadoGoogle[];
   /* Campos de leitura: explicam a decisão, não mudam roteamento nenhum. */
   classificacao?: ClassificacaoEvento;
   motivoIgnorar?: MotivoIgnorar;
@@ -237,6 +242,21 @@ const ICONE_MODO: Record<'auto' | 'fila' | 'ignorar', React.ElementType> = {
   fila: Clock,
   ignorar: Ban,
 };
+
+const TOM_GOOGLE: Record<StatusGoogle, 'success' | 'danger' | 'neutral'> = {
+  enviado: 'success',
+  'teste-validado': 'neutral',
+  duplicado: 'neutral',
+  'sem-identificador': 'neutral',
+  invalido: 'danger',
+  erro: 'danger',
+};
+
+/** Uma linha por resultado do Google, para o toast do envio manual. */
+function linhaGoogle(g: ResultadoGoogle): string {
+  const destino = g.destino === 'ga4' ? 'GA4' : 'Google Ads';
+  return `${destino} ${g.nome}: ${ROTULO_STATUS_GOOGLE[g.status] ?? g.status}${g.erro ? ` (${g.erro})` : ''}`;
+}
 
 const TOM_RESULTADO: Record<ResultadoDisparo['status'], 'success' | 'danger' | 'neutral'> = {
   enviado: 'success',
@@ -833,7 +853,7 @@ export function InboxList({
    */
   const dispararUm = useCallback(
     (item: ItemInbox, marcasAlvo: string[]) =>
-      pedir<{ resultados?: ResultadoDisparo[]; erro?: string }>('/api/inbox/disparar', {
+      pedir<{ resultados?: ResultadoDisparo[]; resultadosGoogle?: ResultadoGoogle[]; erro?: string }>('/api/inbox/disparar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -850,21 +870,29 @@ export function InboxList({
   const confirmarDisparo = async () => {
     if (!alvo?.eventoMeta || escolhidasVisiveis.length === 0) return;
     setDisparando(true);
+    const inicioDoEnvio = new Date(Date.now() - 5_000).toISOString();
     try {
       const d = await dispararUm(alvo, escolhidasVisiveis);
 
       const enviados = (d.resultados ?? []).filter((x) => x.status === 'enviado');
+      // O Google sai junto com a Meta; o resultado dele vai num aviso proprio
+      // para nao misturar "Aceito pela Meta" com o que o Google respondeu.
+      const google = (d.resultadosGoogle ?? []).filter((r) => r.em >= inicioDoEnvio);
+      if (google.length) {
+        const falhou = google.some((r) => TOM_GOOGLE[r.status] === 'danger');
+        (falhou ? toast.warning : toast.message)('Google', { description: google.map(linhaGoogle).join(' · ') });
+      }
       if (enviados.length) {
         // Aceito em modo teste não é venda contada: o título diz isso, senão
         // "Aceito pela Meta" parece sucesso e a campanha continua sem a venda.
         const soTeste = enviados.every((x) => x.modoTeste);
         const titulo = soTeste
           ? `Enviado só em teste em ${enviados.length} Pixel(s)`
-          : `Aceito pela Meta em ${enviados.length} Pixel(s)`;
+          : `Aceito pela Meta em ${new Set(enviados.map((x) => x.marcaId)).size} Pixel(s)`;
         const detalhe = enviados
           .map(
             (x) =>
-              `${nomeDoPixel(
+              `${x.evento ? `${x.evento} → ` : ''}${nomeDoPixel(
                 marcas.find((m) => m.id === x.marcaId),
                 x.pixelId
               )}: ${x.httpStatus} · EMQ ${x.emq.toFixed(1)}${x.modoTeste ? ' · modo teste' : ''}`
@@ -1959,6 +1987,7 @@ function LinhaEntrada({
                       className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
                     >
                       <StatusDot tone={TOM_RESULTADO[r.status]}>
+                        {r.evento ? `${r.evento} → ` : ''}
                         {nomeDoPixel(marcas.find((m) => m.id === r.marcaId), r.pixelId)} ·{' '}
                         {ROTULO_RESULTADO[r.status] ?? r.status}
                       </StatusDot>
@@ -1979,6 +2008,35 @@ function LinhaEntrada({
                         <span>herdou {r.herdados.join(', ')} do pré-checkout</span>
                       )}
                       {textoDaFalha(r) && <span className="text-danger">{textoDaFalha(r)}</span>}
+                    </span>
+                  ))}
+                </MenuDetalhe>
+              </>
+            )}
+
+            {item.resultadosGoogle && item.resultadosGoogle.length > 0 && (
+              <>
+                <MenuSeparator />
+                <MenuDetalhe>
+                  <span className="text-fg-body">Resultado no Google</span>
+                  {item.resultadosGoogle.map((g, j) => (
+                    <span
+                      key={`${g.destino}-${g.evento}-${j}`}
+                      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
+                    >
+                      <StatusDot tone={TOM_GOOGLE[g.status] ?? 'neutral'}>
+                        {g.destino === 'ga4' ? 'GA4' : 'Google Ads'} · {g.nome} ·{' '}
+                        {ROTULO_STATUS_GOOGLE[g.status] ?? g.status}
+                      </StatusDot>
+                      {g.httpStatus ? <span className="font-mono tabular">{g.httpStatus}</span> : null}
+                      {g.vinculo && <span>por {g.vinculo}</span>}
+                      {g.modoTeste && (
+                        <Badge variant="aviso">
+                          <FlaskConical aria-hidden />
+                          teste
+                        </Badge>
+                      )}
+                      {g.erro && <span className="text-danger">{g.erro}</span>}
                     </span>
                   ))}
                 </MenuDetalhe>
