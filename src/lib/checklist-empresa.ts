@@ -127,7 +127,12 @@ export interface ChecklistDaEmpresa {
   total: number;
   /** "1 de 6". */
   contagem: string;
-  /** O primeiro passo por fazer (o Domínio fica por último: não tem prova hoje). */
+  /**
+   * Todos os passos OBRIGATÓRIOS feitos. O Domínio próprio é opcional (dono,
+   * 23/11/2026): pendente ou em andamento, ele não deixa a empresa incompleta.
+   */
+  completa: boolean;
+  /** O primeiro passo obrigatório por fazer, ou `null` (o Domínio opcional nunca é o próximo). */
   proximo: PassoDoChecklist | null;
   sinais: SinaisDaEmpresa;
 }
@@ -498,13 +503,17 @@ export function montarChecklist(dados: DadosDoChecklist): ChecklistDaEmpresa {
 
   const feitos = passos.filter((p) => p.estado === 'feito').length;
   const abertos = passos.filter((p) => p.estado !== 'feito');
-  const proximo = abertos.find((p) => p.chave !== 'dominio') ?? abertos[0] ?? null;
+  // 23/11/2026 (dono): o Domínio próprio é OPCIONAL. Ele nunca é o "próximo
+  // passo" nem deixa a configuração incompleta; só aparece na lista dos 6.
+  const proximo = abertos.find((p) => p.chave !== 'dominio') ?? null;
+  const completa = passos.every((p) => p.estado === 'feito' || (p.chave === 'dominio' && p.estado !== 'erro'));
 
   return {
     passos,
     feitos,
     total: TOTAL_DE_PASSOS,
     contagem: `${feitos} de ${TOTAL_DE_PASSOS}`,
+    completa,
     proximo,
     sinais: {
       pixelsCadastrados: pixelsCadastrados.length,
@@ -535,8 +544,9 @@ const minuscula = (s: string) => (s ? `${s[0].toLowerCase()}${s.slice(1)}` : s);
 
 /**
  * O pior estado do checklist, com a causa em palavra. A ordem é erro →
- * pendente → andamento; entre os pendentes, o Domínio só aparece quando é o
- * único (ele não tem prova hoje, e não pode esconder um Pixel que falta).
+ * pendente → andamento. O Domínio próprio é OPCIONAL (dono, 23/11/2026):
+ * pendente ou em andamento, ele não muda o selo; só o erro dele conta (é a
+ * configuração da empresa que não pôde ser lida).
  */
 export function estadoDaEmpresa(checklist: Pick<ChecklistDaEmpresa, 'passos'>): EstadoDaEmpresa {
   const { passos } = checklist;
@@ -545,19 +555,18 @@ export function estadoDaEmpresa(checklist: Pick<ChecklistDaEmpresa, 'passos'>): 
     return { tom: 'erro', rotulo: 'Com erro', frase: `Com erro: ${comErro.causa ?? minuscula(comErro.frase)}` };
   }
   // M-02: o passo 6 parado (já aceitou, mas não nas últimas 24 h) não é "falta
-  // configurar". Ele só vira o selo quando nada mais falta, fora o Domínio.
+  // configurar". Ele só vira o selo quando nada mais falta.
   const parado = passos.find((p) => p.semAceiteRecente);
-  const pendente =
-    passos.find((p) => p.estado === 'pendente' && p.chave !== 'dominio' && !p.semAceiteRecente) ??
-    (parado ? undefined : passos.find((p) => p.estado === 'pendente'));
+  const pendente = passos.find((p) => p.estado === 'pendente' && p.chave !== 'dominio' && !p.semAceiteRecente);
   if (pendente) {
     return { tom: 'pendente', rotulo: 'Falta configurar', frase: `Falta configurar: ${minuscula(pendente.verbo)}` };
   }
   if (parado) {
     return { tom: 'pendente', rotulo: 'Sem evento aceito', frase: 'Sem evento aceito: nenhum nas últimas 24 h' };
   }
-  if (passos.some((p) => p.estado === 'andamento')) {
-    return { tom: 'andamento', rotulo: 'Em andamento', frase: 'Em andamento: apontamento do domínio' };
+  const emAndamento = passos.find((p) => p.estado === 'andamento' && p.chave !== 'dominio');
+  if (emAndamento) {
+    return { tom: 'andamento', rotulo: 'Em andamento', frase: `Em andamento: ${minuscula(emAndamento.titulo)}` };
   }
   return { tom: 'ok', rotulo: 'Configurada', frase: 'Configuração completa' };
 }

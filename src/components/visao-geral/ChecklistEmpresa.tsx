@@ -19,7 +19,7 @@ import { LinhaDaLista } from '@/components/common/ListaEmLinhas';
 import { StatusDot } from '@/components/common/primitives';
 import { buttonVariants } from '@/components/ui/button';
 import { ChevronDown, ClipboardCheck } from '@/components/ui/icones';
-import type { ChecklistDaEmpresa, EstadoDoPasso } from '@/lib/checklist-empresa';
+import type { ChecklistDaEmpresa, EstadoDoPasso, PassoDoChecklist } from '@/lib/checklist-empresa';
 import { cn } from '@/lib/utils';
 
 const TOM_DO_PASSO: Record<EstadoDoPasso, 'success' | 'warning' | 'accent' | 'danger'> = {
@@ -35,6 +35,16 @@ const ROTULO_DO_PASSO: Record<EstadoDoPasso, string> = {
   andamento: 'Em andamento',
   erro: 'Com erro',
 };
+
+/**
+ * O Domínio próprio é OPCIONAL (dono, 23/11/2026): sem ele a tag usa o
+ * endereço do Polen Track. Pendente, ele aparece em cinza como "Opcional", e
+ * não em laranja como "Pendente", para não parecer que falta algo.
+ */
+function rotuloETom(p: PassoDoChecklist): { rotulo: string; tom: 'success' | 'warning' | 'accent' | 'danger' | 'neutral' } {
+  if (p.chave === 'dominio' && p.estado === 'pendente') return { rotulo: 'Opcional', tom: 'neutral' };
+  return { rotulo: ROTULO_DO_PASSO[p.estado], tom: TOM_DO_PASSO[p.estado] };
+}
 
 export function ChecklistEmpresa({
   checklist,
@@ -69,23 +79,26 @@ export function ChecklistEmpresa({
     >
       {aberto ? (
         <ol id={idLista} aria-label="Os passos da configuração" className="flex flex-col divide-y divide-line">
-          {checklist.passos.map((p, i) => (
-            <li key={p.chave} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0">
-              <span aria-hidden className="w-5 shrink-0 text-caption text-fg-muted tabular-nums">
-                {i + 1}.
-              </span>
-              <div className="flex min-w-0 flex-1 basis-48 flex-col">
-                <div className="flex flex-wrap items-center gap-x-2">
-                  <span className="text-label font-medium text-fg-strong">{p.titulo}</span>
-                  <StatusDot tone={TOM_DO_PASSO[p.estado]}>{ROTULO_DO_PASSO[p.estado]}</StatusDot>
+          {checklist.passos.map((p, i) => {
+            const { rotulo, tom } = rotuloETom(p);
+            return (
+              <li key={p.chave} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0">
+                <span aria-hidden className="w-5 shrink-0 text-caption text-fg-muted tabular-nums">
+                  {i + 1}.
+                </span>
+                <div className="flex min-w-0 flex-1 basis-48 flex-col">
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <span className="text-label font-medium text-fg-strong">{p.titulo}</span>
+                    <StatusDot tone={tom}>{rotulo}</StatusDot>
+                  </div>
+                  <p className="text-caption text-fg-muted">{p.frase}</p>
                 </div>
-                <p className="text-caption text-fg-muted">{p.frase}</p>
-              </div>
-              <Link href={p.href} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-                {p.verbo}
-              </Link>
-            </li>
-          ))}
+                <Link href={p.href} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                  {p.verbo}
+                </Link>
+              </li>
+            );
+          })}
         </ol>
       ) : null}
     </LinhaDaLista>

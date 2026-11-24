@@ -186,9 +186,12 @@ console.log('\n(c) Pixel + subdomínio + hit + webhook + aceito real');
   ok(abertos.length === 1 && abertos[0].titulo === 'Domínio apontado', 'o único não feito é "Domínio apontado"', mostra(abertos.map((p) => p.titulo)));
   ok(abertos[0]?.estado === 'andamento', 'e ele está em andamento');
   ok(abertos[0]?.frase.includes('tk.loja.com.br'), 'a frase diz qual domínio');
-  ok(c.proximo?.chave === 'dominio', 'o próximo passo é o domínio');
+  // 23/11/2026 (dono): o Domínio próprio é opcional. Em andamento, ele não é o
+  // "próximo passo" nem deixa a empresa incompleta.
+  ok(c.proximo === null, 'sem próximo passo: o Domínio é opcional', mostra(c.proximo?.chave));
+  ok(c.completa === true, 'a configuração está completa (o Domínio é opcional)');
   const e = estadoDaEmpresa(c);
-  ok(e.tom === 'andamento' && e.frase === 'Em andamento: apontamento do domínio', 'estado: "Em andamento: apontamento do domínio"', mostra(e));
+  ok(e.tom === 'ok' && e.frase === 'Configuração completa', 'estado: "Configuração completa"', mostra(e));
   ok(c.sinais.ultimoAceito !== null && c.sinais.ultimaEntregaDoWebhook !== null, 'sinais: último aceito e última entrega');
 }
 
@@ -310,7 +313,14 @@ console.log('\n(g) estadoDaEmpresa');
     integracoes: { dominios: [{ ...DOMINIO_SEM_SUB, ultimoHit: haHoras(1) }], regras: [REGRA_AUTO] },
     entradas: [entradaDoWebhook({ status: 'disparado', resultados: ACEITO })],
   });
-  ok(estadoDaEmpresa(soDominio).frase === 'Falta configurar: apontar o domínio', 'só o domínio falta: "apontar o domínio"', mostra(estadoDaEmpresa(soDominio)));
+  // Só o Domínio (opcional) falta: o selo não diz "Falta configurar" (bug do
+  // /e/duelo em 23/11/2026).
+  ok(estadoDaEmpresa(soDominio).frase === 'Configuração completa', 'só o domínio falta: "Configuração completa"', mostra(estadoDaEmpresa(soDominio)));
+  ok(estadoDaEmpresa(soDominio).tom === 'ok', 'e o tom é ok');
+  ok(soDominio.completa === true && soDominio.proximo === null, 'completa, sem próximo passo', mostra({ completa: soDominio.completa, proximo: soDominio.proximo?.chave }));
+  ok(soDominio.contagem === '5 de 6', 'a contagem continua honesta: "5 de 6"', mostra(soDominio.contagem));
+  // Sem nada cadastrado, a empresa não está completa.
+  ok(c.completa === false, 'empresa sem Pixel: incompleta');
 
   // Pixels que não puderam ser lidos: erro, e nunca "nenhum Pixel cadastrado".
   const pixelsIlegiveis = montarChecklist({

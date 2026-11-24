@@ -22,7 +22,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowRight, Globe, Plus } from '@/components/ui/icones';
+import { AlertTriangle, ArrowRight, Globe, Info, Plus } from '@/components/ui/icones';
 
 import { Button } from '@/components/ui/button';
 import { EstadoVazio } from '@/components/common/EstadoVazio';
@@ -324,7 +324,7 @@ export function AbaDominio({
       {/* A ação de topo: a única em amarelo da tela. */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="text-body text-fg-body">Opcional: sem endereço próprio a tag usa o nosso.</p>
+          <p className="text-body text-fg-body">Opcional: sem endereço próprio a tag usa o nosso e tudo funciona.</p>
           <Link
             href={enderecoDaAba(slug, 'fontes')}
             className="inline-flex items-center gap-1.5 text-label text-fg-strong underline underline-offset-4"
@@ -338,6 +338,34 @@ export function AbaDominio({
           Adicionar domínio
         </Button>
       </div>
+
+      {/* Para que serve e o que fazer, sem rodeio (pedido do dono, 24/11/2026). */}
+      <section
+        aria-labelledby="dominio-para-que-serve"
+        className="grid gap-4 rounded-panel border border-line bg-surface-1 p-4 md:grid-cols-2"
+      >
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <h2 id="dominio-para-que-serve" className="flex items-center gap-2 text-label font-semibold text-fg-strong">
+            <Info className="size-4 shrink-0 text-fg-muted" aria-hidden />
+            Para que serve
+          </h2>
+          <p className="text-body text-fg-body">
+            A tag passa a chamar um endereço do site do cliente (ex.: m.loja.com.br). Assim, menos bloqueadores de
+            anúncio barram a coleta.
+          </p>
+          <p className="text-caption text-fg-muted">
+            Não faz o Safari guardar a visita por mais tempo. É opcional: sem ele, tudo funciona.
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <h3 className="text-label font-semibold text-fg-strong">O que fazer</h3>
+          <ol className="flex list-decimal flex-col gap-1 pl-5 text-body text-fg-body">
+            <li>Clique em &quot;Adicionar domínio&quot; e escolha o subdomínio (ex.: m).</li>
+            <li>Quem cuida do DNS do site cria o CNAME que aparece no cartão.</li>
+            <li>Clique em &quot;Conferir de novo&quot; até ficar pronto.</li>
+          </ol>
+        </div>
+      </section>
 
       {dominios.length === 0 ? (
         <EstadoVazio

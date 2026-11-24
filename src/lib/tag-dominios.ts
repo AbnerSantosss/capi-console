@@ -5,11 +5,11 @@
  * para o nosso servidor. A partir dai o coletor responde dentro do dominio do
  * proprio site, e nao como terceiro.
  *
- * Por que isso vale dinheiro: como terceiro, a tag morre no bloqueador de
- * anuncio e o Safari (ITP) apaga o cookie em 7 dias — o visitante que voltou no
- * dia 10 vira uma pessoa nova, o fbp se perde e o Purchase que o webhook manda
- * depois nao encontra atribuicao. Como primeira parte, o cookie dura e a venda
- * continua colada na campanha que a gerou.
+ * O que isso ganha (corrigido em 24/11/2026): menos bloqueador de anuncio
+ * barra a tag, porque ela chama um endereco do proprio site. SO isso. Os
+ * cookies cv_visit, _fbc e _fbp sao gravados por JS (`tag-script.ts`, sem
+ * Set-Cookie), e o Safari (ITP) corta cookie de JS em 7 dias com ou sem
+ * dominio proprio. O dominio e opcional: sem ele a tag usa o nosso endereco.
  *
  * Arquivo puro de proposito: sem I/O e sem 'server-only', porque a tela de
  * cadastro de dominios valida e mostra o registro DNS no navegador, usando

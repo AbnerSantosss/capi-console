@@ -48,7 +48,8 @@
  * Escopo: `src/components/**` menos `auth/` e `ui/`; `src/app/(console)/**`;
  * as mensagens de `src/app/api/**`; e as libs de texto de tela
  * (`src/lib/emq.ts` inteiro; `src/lib/tag-dominios.ts`, só a função
- * `textoDnsParaCliente`, que vira a mensagem copiada para o cliente).
+ * `textoDnsParaCliente`, que vira a mensagem copiada para o cliente; e
+ * `src/lib/avisos-da-empresa.ts` inteiro, os balões da Visão geral).
  *
  * Exclusões e exceções ficam listadas abaixo, cada uma com arquivo, texto e
  * motivo. Não há exceção implícita.
@@ -111,6 +112,8 @@ const ESCOPO = [
 const LIBS_DE_TELA = [
   { arquivo: 'src/lib/emq.ts', modo: 'tela' },
   { arquivo: 'src/lib/tag-dominios.ts', modo: 'tela', funcoes: ['textoDnsParaCliente'] },
+  // 23/11/2026: os balões da Visão geral ("Está tudo ok?", "Seus eventos", "Como instalar").
+  { arquivo: 'src/lib/avisos-da-empresa.ts', modo: 'tela' },
 ];
 
 /**
@@ -520,7 +523,7 @@ for (const { arquivo, modo, funcoes } of LIBS_DE_TELA) {
 /* 5. Saída                                                            */
 /* ------------------------------------------------------------------ */
 
-console.log(`vocabulario: ${lidos} arquivos lidos (componentes, rotas do console, mensagens da API, emq.ts e textoDnsParaCliente).`);
+console.log(`vocabulario: ${lidos} arquivos lidos (componentes, rotas do console, mensagens da API, emq.ts, textoDnsParaCliente e avisos-da-empresa.ts).`);
 console.log(
   `vocabulario: ${EXCLUIDOS.length} exclusões, ${EXCECOES.length} exceção(ões) e ` +
     `${PENDENTES_FORA_DA_V6.length} pendência(s) fora da V6 listadas no script.`

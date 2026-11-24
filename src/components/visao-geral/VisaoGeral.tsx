@@ -46,8 +46,10 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Gauge } from '@/components/ui/icones';
 import { ErroApi, SessaoExpirada, pedir } from '@/lib/cliente-api';
+import { montarAvisosDaEmpresa } from '@/lib/avisos-da-empresa';
 import type { ChecklistDaEmpresa, EnvioAutomatico, EstadoDaEmpresa } from '@/lib/checklist-empresa';
 import type { ResumoInbox } from '@/lib/inbox-resumo';
+import { acharEventoPadrao } from '@/lib/meta-events';
 import type { AvisoDeSilencio } from '@/lib/recebimentos-calculo';
 import { enderecoDaAba } from '@/lib/abas-empresa';
 import { vendasEsperando } from '@/lib/vendas-esperando';
@@ -62,7 +64,9 @@ import {
 } from '@/lib/visao-geral-calculos';
 
 import { AtividadeRecente } from './AtividadeRecente';
+import { AvisosEmBalao } from './AvisosEmBalao';
 import { ChecklistEmpresa } from './ChecklistEmpresa';
+import { EventosQueChegam } from './EventosQueChegam';
 import { ExportarCsv } from './ExportarCsv';
 import { FluxoDoEvento } from './FluxoDoEvento';
 import { Funil } from './Funil';
@@ -75,6 +79,13 @@ import { publicarEstadoNoCabecalho } from './estado-no-cabecalho';
 
 /** O mesmo teto da amostra do resumo (`AMOSTRA` da rota): a mesma memória. */
 const LIMITE_DAS_CONVERSOES = 1000;
+
+/** Vídeos curtos com voz de cada vista dos balões (HyperFrames, aprovados pelo dono em 24/11/2026). */
+const VIDEOS_DOS_AVISOS = {
+  tudoOk: '/videos/avisos-tudo-ok.mp4',
+  eventos: '/videos/avisos-eventos.mp4',
+  instalar: '/videos/avisos-instalar.mp4',
+} as const;
 
 type Falha =
   | { tipo: 'sessao' }
@@ -91,6 +102,10 @@ interface Leitura {
   linhas: LinhaDeConversao[] | null;
   /** Vendas paradas na Fila, de qualquer data (T-M08). `null` quando a lista não veio. */
   esperando: number | null;
+  /** A lista crua da Fila, para os balões de "Seus eventos". `null` quando não veio. */
+  itens: ItemDaAtividade[] | null;
+  /** Quando a leitura chegou: o "há X" dos balões conta a partir daqui. */
+  agora: number;
 }
 
 function falhaDe(e: unknown): Falha {
@@ -159,14 +174,31 @@ export function VisaoGeral({
         }),
       ]);
       if (!vivo) return;
+      const agora = Date.now();
 
       if (resumo.status === 'rejected') {
-        setLeitura({ chave, resumo: null, falha: falhaDe(resumo.reason), linhas: null, esperando: null });
+        setLeitura({
+          chave,
+          resumo: null,
+          falha: falhaDe(resumo.reason),
+          linhas: null,
+          esperando: null,
+          itens: null,
+          agora,
+        });
         return;
       }
       // T2: a resposta é de outra empresa? Então não é desta tela.
       if (resumo.value.empresaId !== empresaId) {
-        setLeitura({ chave, resumo: null, falha: { tipo: 'outra-empresa' }, linhas: null, esperando: null });
+        setLeitura({
+          chave,
+          resumo: null,
+          falha: { tipo: 'outra-empresa' },
+          linhas: null,
+          esperando: null,
+          itens: null,
+          agora,
+        });
         return;
       }
       const doPeriodo = resumo.value.resumo;
@@ -180,7 +212,9 @@ export function VisaoGeral({
         atividade.status === 'fulfilled' && Array.isArray(atividade.value.itens)
           ? vendasEsperando(atividade.value.itens, empresaId)
           : null;
-      setLeitura({ chave, resumo: doPeriodo, falha: null, linhas, esperando });
+      const itens =
+        atividade.status === 'fulfilled' && Array.isArray(atividade.value.itens) ? atividade.value.itens : null;
+      setLeitura({ chave, resumo: doPeriodo, falha: null, linhas, esperando, itens, agora });
     })();
     return () => {
       vivo = false;
@@ -199,10 +233,35 @@ export function VisaoGeral({
   const esperando = leitura?.esperando ?? null;
   const numeros = useMemo(() => (resumo ? numerosDaVisaoGeral(resumo) : null), [resumo]);
   const tentarDeNovo = () => setTentativa((t) => t + 1);
-  /** Menos de 6 de 6: a linha "Configuração" entra no bloco "Precisa de você". */
-  const configuracaoIncompleta = checklist.feitos < checklist.total;
+  /**
+   * Falta passo obrigatório: a linha "Configuração" entra no bloco "Precisa de
+   * você". O Domínio próprio é opcional e não conta (23/11/2026).
+   */
+  const configuracaoIncompleta = !checklist.completa;
   const temFila = esperando !== null && esperando > 0;
-  const listaDeAvisos = avisos ?? [];
+  const listaDeAvisos = useMemo(() => avisos ?? [], [avisos]);
+
+  // Os balões (pedido de 23/11/2026). A lista da Fila e o "agora" vêm de
+  // `leitura` (como o `esperando`): não piscam quando a pessoa troca o período.
+  const itens = leitura?.itens ?? null;
+  const agoraDaLeitura = leitura?.agora ?? null;
+  const baloes = useMemo(
+    () =>
+      montarAvisosDaEmpresa({
+        slug,
+        empresaId,
+        checklist,
+        envio,
+        silencios: listaDeAvisos,
+        resumo,
+        itens,
+        esperando,
+        agora: agoraDaLeitura ?? 0,
+        catalogo: acharEventoPadrao,
+      }),
+    [slug, empresaId, checklist, envio, listaDeAvisos, resumo, itens, esperando, agoraDaLeitura]
+  );
+  const listaDeEventos = leitura === null ? 'carregando' : itens === null ? 'falhou' : 'pronta';
 
   return (
     <main className={consoleStyles.page} data-area="painel">
@@ -265,6 +324,10 @@ export function VisaoGeral({
           ) : null}
         </PrecisaDeVoce>
 
+        {/* Os balões: está tudo ok, seus eventos e como instalar, cada um com o
+            motivo e como resolver. Só avisa: nada aqui segura o envio. */}
+        <AvisosEmBalao avisos={baloes} listaDeEventos={listaDeEventos} videos={VIDEOS_DOS_AVISOS} />
+
         {falha ? null : carregando || !resumo || !numeros ? (
           <EsqueletoDaPagina />
         ) : resumo.base === 0 ? (
@@ -279,6 +342,8 @@ export function VisaoGeral({
           />
         ) : (
           <>
+            {/* Um cartão por evento que chegou, do maior para o menor; zero não tem cartão. */}
+            <EventosQueChegam lista={resumo.porEventoMeta} />
             {/* `3fr 2fr` a partir de `lg`, uma coluna embaixo (`.gradeTresDois`, V9). */}
             <div className={consoleStyles.gradeTresDois}>
               {/* A amostra incompleta (R5, `AVISO_DE_AMOSTRA`) vira o selo "Amostra parcial" dentro do funil. */}
