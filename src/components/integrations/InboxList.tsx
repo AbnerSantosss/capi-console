@@ -106,7 +106,7 @@ import { DialogoReenvio } from './DialogoReenvio';
 
 interface ResultadoDisparo {
   marcaId: string;
-  /** Evento da Meta deste resultado (Purchase, FirstDeposit…). Ausente em registro antigo. */
+  /** Evento da Meta deste resultado (Purchase, FirstPurchase…). Ausente em registro antigo. */
   evento?: string;
   /**
    * Ausente em registro gravado antes de o ID do Pixel ser guardado junto.

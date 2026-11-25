@@ -153,8 +153,8 @@ ok(semAttr.eventName === 'Purchase', 'A sem attribution ainda e Purchase');
 ok(semAttr.fields.fbc === undefined && semAttr.fields.fbp === undefined, 'A sem attribution fica sem fbc/fbp (herda depois)');
 
 // 11. Globaltech — webhooks dedicados de FTD e STD (25/11/2026).
-// O DEPOSIT_PAYMENT do primeiro deposito ja leva um FirstDeposit extra com id
-// `<deposit_id>_DEPOSIT_PAYMENT_firstdeposit`. O DEPOSIT_FTD e o mesmo
+// O DEPOSIT_PAYMENT do primeiro deposito ja leva um FirstPurchase extra com id
+// `<deposit_id>_DEPOSIT_PAYMENT_firstpurchase`. O DEPOSIT_FTD e o mesmo
 // deposito: tem que sair com o MESMO id, senao a Meta conta o FTD duas vezes.
 const plano = (event, n) => JSON.stringify({
   event, deposit_id: 20, customer_id: 7, user_id: 7, currency: '$', amount: '50.00',
@@ -164,7 +164,7 @@ const pag = parseWebhook(plano('DEPOSIT_PAYMENT', 1));
 const ftd = parseWebhook(plano('DEPOSIT_FTD', 1));
 const std = parseWebhook(plano('DEPOSIT_STD', 2));
 ok(pag.fields.eventId === '20_DEPOSIT_PAYMENT', 'DEPOSIT_PAYMENT segue com <deposit>_DEPOSIT_PAYMENT', String(pag.fields.eventId));
-ok(ftd.fields.eventId === '20_DEPOSIT_PAYMENT_firstdeposit', 'DEPOSIT_FTD usa o id do FirstDeposit extra (dedup)', String(ftd.fields.eventId));
+ok(ftd.fields.eventId === '20_DEPOSIT_PAYMENT_firstpurchase', 'DEPOSIT_FTD usa o id da primeira compra extra (dedup)', String(ftd.fields.eventId));
 ok(ftd.fields.orderId === '20' && ftd.fields.value === '50.00', 'DEPOSIT_FTD le pedido e valor', `${ftd.fields.orderId} ${ftd.fields.value}`);
 ok(std.fields.eventId === '20_DEPOSIT_STD', 'DEPOSIT_STD tem id proprio', String(std.fields.eventId));
 // Sem regra, nenhum dos dois sai sozinho: o evento da Meta e decisao da regra.

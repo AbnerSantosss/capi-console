@@ -72,7 +72,7 @@ export interface ResultadoDisparoAuto {
     | 'pixel-de-outra-empresa';
   /**
    * Evento da Meta deste resultado. Um item pode gerar mais de um evento (o
-   * Purchase e o FirstDeposit do primeiro depósito, ver `primeiro-deposito.ts`),
+   * Purchase e o FirstPurchase do primeiro depósito, ver `primeiro-deposito.ts`),
    * e sem isto a tela não saberia de qual dos dois é o "enviado".
    */
   evento?: string;
@@ -105,7 +105,7 @@ export interface ParamsDisparo {
 /**
  * Dispara o evento do item e, no PRIMEIRO depósito, o evento extra da regra.
  *
- * O extra (normalmente `FirstDeposit`) só sai quando a regra do item pede, o
+ * O extra (normalmente `FirstPurchase`) só sai quando a regra do item pede, o
  * evento enviado é o da própria regra e o payload marca o primeiro depósito
  * (ver `primeiro-deposito.ts`). Ele passa pelo MESMO caminho do principal:
  * teste, suspeita, Pixel desligado e deduplicação valem igual, e o resultado
@@ -127,7 +127,7 @@ export async function dispararItem(params: ParamsDisparo): Promise<ResultadoDisp
   if (!extra) return principal;
 
   const campos = { ...params.campos };
-  const idExtra = eventIdDoExtra(typeof campos.eventId === 'string' ? campos.eventId : undefined, extra);
+  const idExtra = eventIdDoExtra(typeof campos.eventId === 'string' ? campos.eventId : undefined);
   if (idExtra) campos.eventId = idExtra;
   else delete campos.eventId;
 

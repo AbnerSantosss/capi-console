@@ -464,7 +464,7 @@ export interface RegraRoteamento {
   ativo: boolean;
   /**
    * Evento a mais no PRIMEIRO depósito (FTD), além do `eventoMeta`. Ex.: a regra
-   * do DEPOSIT_PAYMENT manda Purchase em todo depósito e FirstDeposit só no
+   * do DEPOSIT_PAYMENT manda Purchase em todo depósito e FirstPurchase só no
    * primeiro. Vazio = nada extra. Ver `primeiro-deposito.ts`.
    */
   eventoNoPrimeiroDeposito?: string;

@@ -67,7 +67,7 @@ export interface ResultadoPorPixel {
   marcaId: string;
   /** Ausente em registro antigo. Presente em tudo que for gravado agora. */
   pixelId?: string;
-  /** Evento da Meta deste resultado (Purchase, FirstDeposit…). Ausente em registro antigo. */
+  /** Evento da Meta deste resultado (Purchase, FirstPurchase…). Ausente em registro antigo. */
   evento?: string;
   status: string;
   httpStatus?: number;
@@ -636,7 +636,7 @@ export async function anotarResultado(id: string, resultados: ResultadoPorPixel[
 
 /**
  * Guarda o que o GA4 e o Google Ads responderam, sem apagar o de outro
- * destino ou evento do mesmo item (Purchase e FirstDeposit convivem).
+ * destino ou evento do mesmo item (Purchase e FirstPurchase convivem).
  *
  * 🔴 Um `enviado` ja gravado nunca e trocado por outro status: e ele que
  * impede o reenvio depois de um reinicio (a deduplicacao em memoria some).

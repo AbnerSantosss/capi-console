@@ -24,7 +24,7 @@ import { ErroApi, pedir, SessaoExpirada } from '@/lib/cliente-api';
 import type { ConfigGoogleMascarada } from '@/lib/google-config';
 
 /** Eventos que costumam ir ao Google; os que ja estao no mapa entram tambem. */
-const EVENTOS_BASE = ['CompleteRegistration', 'Lead', 'InitiateCheckout', 'Purchase', 'FirstDeposit'];
+const EVENTOS_BASE = ['CompleteRegistration', 'Lead', 'InitiateCheckout', 'Purchase', 'FirstPurchase', 'SecondPurchase'];
 
 function eventosDaTela(...mapas: Array<Record<string, string>>): string[] {
   const todos = new Set(EVENTOS_BASE);

@@ -656,13 +656,13 @@ export function parseWebhook(bruto: string, opcoes?: OpcoesDeMoeda): ParseResult
     // navegador e a Meta junta os dois em vez de contar em dobro.
     const base = orderId || 'user_' + String(fields.externalId);
     // 🔴 DEPOSIT_FTD (webhook dedicado da Globaltech, 25/11/2026) e o MESMO
-    // primeiro deposito que o DEPOSIT_PAYMENT ja manda como FirstDeposit extra
+    // primeiro deposito que o DEPOSIT_PAYMENT ja manda como FirstPurchase extra
     // (ver `primeiro-deposito.ts`). Os dois chegam; o id tem que ser o do
-    // extra, senao a Meta recebe dois FirstDeposit com ids diferentes e conta
+    // extra, senao a Meta recebe duas primeiras compras com ids diferentes e conta
     // o FTD em dobro. Qualquer um dos dois que chegar primeiro cobre o outro.
     fields.eventId =
       evName === 'DEPOSIT_FTD' && orderId
-        ? (eventIdDoExtra(`${orderId}_DEPOSIT_PAYMENT`, 'FirstDeposit') as string)
+        ? (eventIdDoExtra(`${orderId}_DEPOSIT_PAYMENT`) as string)
         : `${base}_${evName}`;
     preenchidos.push('event_id derivado do depósito + evento');
   } else if (orderId) {

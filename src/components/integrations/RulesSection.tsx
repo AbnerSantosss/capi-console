@@ -643,7 +643,7 @@ export function RulesSection({
                 </div>
 
                 {/* 19/11/2026: FTD x redepósito. O Purchase continua em todo
-                    depósito; no primeiro sai também o FirstDeposit. Só aparece
+                    depósito; no primeiro sai também o FirstPurchase (25/11: era FirstDeposit). Só aparece
                     para Purchase, que é o evento de depósito. */}
                 {r.modo !== 'ignorar' && r.eventoMeta === 'Purchase' && (
                   <label className="flex cursor-pointer items-start gap-2.5">
@@ -651,20 +651,20 @@ export function RulesSection({
                       className="mt-0.5"
                       checked={Boolean(r.eventoNoPrimeiroDeposito)}
                       onCheckedChange={(v) =>
-                        trocar(i, { eventoNoPrimeiroDeposito: v ? 'FirstDeposit' : undefined })
+                        trocar(i, { eventoNoPrimeiroDeposito: v ? 'FirstPurchase' : undefined })
                       }
-                      aria-label={`No primeiro depósito da regra ${r.eventoOrigem || 'nova'}, enviar também FirstDeposit`}
+                      aria-label={`No primeiro depósito da regra ${r.eventoOrigem || 'nova'}, enviar também a primeira compra (${r.eventoNoPrimeiroDeposito || 'FirstPurchase'})`}
                     />
                     <span className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-label font-medium text-fg-body">
-                        No primeiro depósito, enviar também{' '}
-                        <span className="font-mono">FirstDeposit</span>
+                        Na primeira compra, enviar também{' '}
+                        <span className="font-mono">{r.eventoNoPrimeiroDeposito || 'FirstPurchase'}</span>
                       </span>
                       <span className="text-caption text-fg-muted">
-                        Todo depósito continua indo como Compra. Quando a plataforma indica o primeiro
-                        (ex.: approved_deposits = 1), sai também o FirstDeposit, para otimizar a
-                        campanha por FTD. Se o site já manda FirstDeposit pelo navegador, pause lá
-                        para não contar duas vezes.
+                        Toda compra continua indo como Compra. Quando a plataforma indica a primeira
+                        (ex.: approved_deposits = 1), sai também o FirstPurchase, para otimizar a
+                        campanha pela primeira compra. Se o site já manda esse evento pelo navegador,
+                        pause lá para não contar duas vezes.
                       </span>
                     </span>
                   </label>

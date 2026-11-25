@@ -14,12 +14,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { eventoExtraDoPrimeiroDeposito, eventIdDoExtra } from '../src/lib/primeiro-deposito.ts';
 
-const regra = { eventoMeta: 'Purchase', modo: 'auto', eventoNoPrimeiroDeposito: 'FirstDeposit' };
+const regra = { eventoMeta: 'Purchase', modo: 'auto', eventoNoPrimeiroDeposito: 'FirstPurchase' };
 const dep = (n) => ({ event: 'DEPOSIT_PAYMENT', data: { amount: 10, approved_deposits: n } });
 
-test('primeiro depósito leva o FirstDeposit', () => {
-  assert.equal(eventoExtraDoPrimeiroDeposito({ regra, eventoMeta: 'Purchase', payload: dep(1) }), 'FirstDeposit');
-  assert.equal(eventoExtraDoPrimeiroDeposito({ regra, eventoMeta: 'Purchase', payload: dep('1') }), 'FirstDeposit');
+test('primeiro depósito leva o FirstPurchase', () => {
+  assert.equal(eventoExtraDoPrimeiroDeposito({ regra, eventoMeta: 'Purchase', payload: dep(1) }), 'FirstPurchase');
+  assert.equal(eventoExtraDoPrimeiroDeposito({ regra, eventoMeta: 'Purchase', payload: dep('1') }), 'FirstPurchase');
 });
 
 test('redepósito não leva', () => {
@@ -50,9 +50,9 @@ test('extra igual ao principal não duplica', () => {
 });
 
 test('event_id do extra: estável e diferente do principal', () => {
-  assert.equal(eventIdDoExtra('dep_123', 'FirstDeposit'), 'dep_123_firstdeposit');
-  assert.equal(eventIdDoExtra('dep_123', 'FirstDeposit'), eventIdDoExtra('dep_123', 'FirstDeposit'));
-  assert.notEqual(eventIdDoExtra('dep_123', 'FirstDeposit'), 'dep_123');
-  assert.equal(eventIdDoExtra(undefined, 'FirstDeposit'), undefined);
-  assert.equal(eventIdDoExtra('  ', 'FirstDeposit'), undefined);
+  assert.equal(eventIdDoExtra('dep_123'), 'dep_123_firstpurchase');
+  assert.equal(eventIdDoExtra('dep_123'), eventIdDoExtra('dep_123'));
+  assert.notEqual(eventIdDoExtra('dep_123'), 'dep_123');
+  assert.equal(eventIdDoExtra(undefined), undefined);
+  assert.equal(eventIdDoExtra('  '), undefined);
 });
