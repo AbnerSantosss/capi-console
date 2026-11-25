@@ -6,6 +6,7 @@ import { lerIntegracoes } from '@/lib/config-store';
 
 import { empresaDosParams } from '../empresa-do-slug';
 import { EventosDeTeste } from './EventosDeTeste';
+import { WebhooksDeTeste } from './WebhooksDeTeste';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +47,10 @@ export default async function TesteDaEmpresa({
         icon={FlaskConical}
       />
       <EventosDeTeste key={empresaId} empresaId={empresaId} dominio={dominio} />
+      {/* 25/11/2026: os webhooks da plataforma no formato real, pela mesma regra. */}
+      <div className="mt-10">
+        <WebhooksDeTeste key={`webhooks-${empresaId}`} empresaId={empresaId} />
+      </div>
     </main>
   );
 }

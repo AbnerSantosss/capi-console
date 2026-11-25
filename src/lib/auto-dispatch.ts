@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { acharMarca, lerIntegracoes, empresaDaMarca, EMPRESA_DEFAULT_ID, type Marca } from './config-store';
-import { montarEvento, validar, enviarParaMeta, type EventInput } from './meta-capi';
+import { montarEvento, validar, enviarParaMeta } from './meta-capi';
 import { calcularEmq } from './emq';
 import { extrairAtribuicao, registrarDisparo } from './attribution-log';
 import { enriquecer } from './perfil-atribuicao';
@@ -13,8 +13,7 @@ import type { ResultadoGoogle } from './google-config';
 import { ehTesteInterno } from './parser';
 import { avaliarTeste } from './deteccao-de-teste';
 import { pixelAceitaAuto } from './modo-por-marca';
-import { normalizarTelefone } from './telefone';
-import { normalizarMoeda, opcoesDeMoedaDaEmpresa } from './moeda';
+import { montarEntradaDoDisparo, erroDeMoeda } from './entrada-do-disparo';
 import { lerErroDaMeta, type ErroDaMetaLido } from './erro-meta';
 import { eventoExtraDoPrimeiroDeposito, eventIdDoExtra } from './primeiro-deposito';
 
@@ -87,11 +86,6 @@ export interface ResultadoDisparoAuto {
   modoTeste: boolean;
   herdados: string[];
   emq: number;
-}
-
-function paraUnix(iso?: string): number {
-  const d = iso ? new Date(iso) : new Date();
-  return Number.isNaN(d.getTime()) ? Math.floor(Date.now() / 1000) : Math.floor(d.getTime() / 1000);
 }
 
 export interface ParamsDisparo {
@@ -300,58 +294,19 @@ async function dispararUmEvento(
   const { campos, herdados } = await enriquecer(params.campos, empresaDoItem);
   const t = (k: string) => (typeof campos[k] === 'string' ? (campos[k] as string) : undefined);
 
-  // Telefone com o pais descoberto pelo proprio numero e pelos sinais do
-  // evento (dominio da pagina, moeda). Sai em E.164 e por isso vai com
-  // `addDDI: false`: a regra antiga de meta-capi colava 55 em qualquer numero
-  // de 10/11 digitos, inclusive no uruguaio. Ver telefone.ts.
-  const telefone = t('phone')
-    ? normalizarTelefone(t('phone') as string, { url: t('sourceUrl'), moeda: t('currency') })
-    : undefined;
-
-  // A moeda vai SEMPRE em ISO 4217. `R$` vira BRL; o que o console nao
-  // reconhece nao vira BRL por palpite — o envio e recusado logo abaixo.
-  //
-  // O `$` sozinho so vira codigo quando a EMPRESA disse qual e (`moedaDoCifrao`).
-  // Vale tambem para o disparo pelo formulario, que relê a moeda como veio.
-  const moeda = normalizarMoeda(t('currency'), opcoesDeMoedaDaEmpresa(cfgDaEmpresa));
-
-  const eventInput: EventInput = {
-    event_name: eventoMeta,
-    event_time: paraUnix(t('eventTime')),
-    event_id: t('eventId'),
-    event_source_url: t('sourceUrl'),
-    action_source: 'website',
-    user: {
-      email: t('email'),
-      phone: telefone,
-      addDDI: false,
-      firstName: t('firstName'),
-      lastName: t('lastName'),
-      externalId: t('externalId'),
-      fbc: t('fbc'),
-      fbp: t('fbp'),
-      ip: t('ip'),
-      userAgent: t('userAgent'),
-    },
-    custom: {
-      value: t('value') !== undefined ? Number(t('value')) : undefined,
-      currency: moeda.codigo ?? undefined,
-      orderId: t('orderId'),
-      // O nome do produto padrao e da empresa padrao. Em outra empresa ele
-      // carimbaria "Acesso Código Vencedor" no deposito de um cliente.
-      contentName:
-        t('contentName') || (empresaDoItem === EMPRESA_DEFAULT_ID ? 'Acesso Código Vencedor' : undefined),
-    },
-  };
+  // Telefone, moeda e o EventInput: ver entrada-do-disparo.ts (a mesma montagem
+  // da seção de teste de webhooks).
+  const { eventInput, moeda, telefone } = montarEntradaDoDisparo({
+    campos,
+    eventoMeta,
+    empresaId: empresaDoItem,
+    cfg: cfgDaEmpresa,
+  });
 
   const evento = montarEvento(eventInput);
   const erros = validar(evento);
-  if (moeda.codigo === null && t('value') !== undefined) {
-    erros.push(
-      `A moeda veio como "${moeda.original}", que não é um código reconhecido (ex.: BRL, USD). ` +
-        'Nada foi enviado: valor na moeda errada ensina a campanha com um faturamento que não existe.'
-    );
-  }
+  const erroMoeda = erroDeMoeda(moeda, campos);
+  if (erroMoeda) erros.push(erroMoeda);
   const emq = calcularEmq({
     email: t('email'),
     phone: t('phone'),

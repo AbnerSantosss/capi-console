@@ -3,11 +3,11 @@ import 'server-only';
 import { NextRequest, NextResponse, after } from 'next/server';
 import {
   lerIntegracoes,
-  acharRegra,
   rotuloDaConfig,
   listarMarcas,
   ErroConfiguracaoIndisponivel,
 } from '@/lib/config-store';
+import { decidirPelaRegra } from '@/lib/decisao-da-regra';
 import { acharEmpresaPorSegredo } from '@/lib/empresas';
 import { respostaConfigIndisponivel } from '@/lib/erro-api';
 import { registrarEntrada, mascararEmail, contarComprasDoEmail, hashDoEmail } from '@/lib/inbox';
@@ -296,34 +296,16 @@ export async function processarWebhook(
   const nomeOriginal =
     eventoOrigem ?? (typeof bruto?.event === 'string' ? (bruto.event as string) : undefined);
 
-  // A regra decide evento da Meta, pixels e modo. Sem regra: o que o parser
-  // disser — e se ele mandou ignorar, ignoramos (abandono não é conversão).
-  //
-  // O fallback é 'fila' por decisão de projeto (regra 3 do CLAUDE.md): não
-  // existe interruptor global de automático, `cfg.entrada.modo` não é lido.
-  // Ligar automático é sempre por regra nomeada, na tela de Integrações.
-  //
-  // 🔴 Pagamento NAO confirmado (status pendente, recusado, estornado) passa
-  // por cima da regra: a regra diz "este NOME vira Purchase", e sem isto um
-  // deposito ainda pendente sairia como compra (regra 1 do CLAUDE.md).
-  //
-  // Nome NOVO (06/10/2026, decisao do dono): quando da para deduzir o evento
-  // pelo nome, o item deixa de ser ignorado e entra na FILA ja com o evento
-  // padrao da Meta, esperando a aprovacao. As duas travas do automatico nao
-  // mudam: so sai sozinho com regra em `auto` (a exata ou a curinga '*') e o
-  // interruptor do Pixel ligado.
-  const regra = nomeOriginal ? acharRegra(cfg, nomeOriginal) : undefined;
-  const modoPelaRegra: 'auto' | 'fila' | 'ignorar' = regra
-    ? regra.modo
-    : ignorarPeloParser && !eventoDeduzido
-      ? 'ignorar'
-      : 'fila';
-  const modoDaRegra: 'auto' | 'fila' | 'ignorar' = pagamentoNaoConfirmado ? 'ignorar' : modoPelaRegra;
-  const eventoDaRegra =
-    !pagamentoNaoConfirmado && regra && regra.modo !== 'ignorar' && regra.eventoMeta
-      ? regra.eventoMeta
-      : (evento ?? eventoDeduzido);
-  const marcas = regra?.marcas?.length ? regra.marcas : ['default'];
+  // A regra decide evento da Meta, pixels e modo (ver decisao-da-regra.ts,
+  // a mesma régua da seção de teste de webhooks).
+  const { regra, modo: modoDaRegra, eventoMeta: eventoDaRegra, marcas } = decidirPelaRegra({
+    cfg,
+    nomeOriginal,
+    evento,
+    eventoDeduzido,
+    ignorarPeloParser,
+    pagamentoNaoConfirmado,
+  });
 
   // A sonda de conexao. O botao "Testar" do backoffice manda `ping`: sem
   // cliente, sem valor, sem pedido. Ate aqui ele morria na caixa de entrada

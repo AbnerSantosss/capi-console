@@ -215,10 +215,13 @@ ok(
 /* ================================================================== */
 console.log('\n  -- T5: evento sem regra correspondente --');
 
+// 25/11/2026: a decisão da regra saiu do handler para `decisao-da-regra.ts`,
+// a mesma régua usada pelo teste de webhooks. O handler tem de chamá-la.
+const fonteDecisao = fs.readFileSync(path.join(RAIZ, 'src', 'lib', 'decisao-da-regra.ts'), 'utf8');
 ok(
-  /= regra\s*\r?\n?\s*\? regra\.modo\s*\r?\n?\s*: ignorarPeloParser && !eventoDeduzido\s*\r?\n?\s*\? 'ignorar'\s*\r?\n?\s*: 'fila';/.test(
-    fonteWebhook
-  ),
+  /= regra\s*\r?\n?\s*\? regra\.modo\s*\r?\n?\s*: e\.ignorarPeloParser && !e\.eventoDeduzido\s*\r?\n?\s*\? 'ignorar'\s*\r?\n?\s*: 'fila';/.test(
+    fonteDecisao
+  ) && /decidirPelaRegra\(/.test(fonteWebhook),
   'T5: sem regra o modo cai em `fila` (ou `ignorar` pelo parser), nunca em `auto`'
 );
 // E mesmo que alguém mude o fallback, a trava do Pixel segura por baixo:
