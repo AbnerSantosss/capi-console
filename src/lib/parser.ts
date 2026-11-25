@@ -9,6 +9,7 @@ import type { NomeEventoMetaPadrao } from './meta-events';
 import { jaEhSha256 } from './hash-detect';
 import { normalizarMoeda, type OpcoesDeMoeda } from './moeda';
 import { lerGenerico, nomeDoEventoGenerico, type LeituraGenerica } from './leitura-generica';
+import { eventIdDoExtra } from './primeiro-deposito';
 
 /**
  * Tres estados, sem ambiguidade:
@@ -653,7 +654,16 @@ export function parseWebhook(bruto: string, opcoes?: OpcoesDeMoeda): ParseResult
     // pago). O nome do evento entra no id para cada um ter o seu, e o id e
     // previsivel: a pagina do cliente consegue mandar o mesmo no Pixel do
     // navegador e a Meta junta os dois em vez de contar em dobro.
-    fields.eventId = `${orderId || 'user_' + String(fields.externalId)}_${evName}`;
+    const base = orderId || 'user_' + String(fields.externalId);
+    // 🔴 DEPOSIT_FTD (webhook dedicado da Globaltech, 25/11/2026) e o MESMO
+    // primeiro deposito que o DEPOSIT_PAYMENT ja manda como FirstDeposit extra
+    // (ver `primeiro-deposito.ts`). Os dois chegam; o id tem que ser o do
+    // extra, senao a Meta recebe dois FirstDeposit com ids diferentes e conta
+    // o FTD em dobro. Qualquer um dos dois que chegar primeiro cobre o outro.
+    fields.eventId =
+      evName === 'DEPOSIT_FTD' && orderId
+        ? (eventIdDoExtra(`${orderId}_DEPOSIT_PAYMENT`, 'FirstDeposit') as string)
+        : `${base}_${evName}`;
     preenchidos.push('event_id derivado do depósito + evento');
   } else if (orderId) {
     fields.eventId = 'order_' + orderId;
